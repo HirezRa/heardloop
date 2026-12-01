@@ -122,8 +122,8 @@ jobs:
       - run: npm run build
       - name: Install Chromium for smoke test
         # Pinned runner: on the ubuntu-latest image that moved to Ubuntu 26 this step (apt deps for the
-        # browser) went from seconds to ~13 minutes. The timeout makes a repeat fail fast instead.
-        timeout-minutes: 5
+        # browser) went from seconds to ~13 minutes. Keep enough headroom on slow apt mirrors.
+        timeout-minutes: 15
         run: npx playwright install --with-deps chromium
       - name: Frontend smoke (login form mounts)
         run: npm run smoke
