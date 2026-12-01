@@ -20,6 +20,7 @@ import Login from './Login';
 import LegalLinks from './LegalLinks';
 import NotesDialog from './NotesDialog';
 import Icon from './Icon';
+import ScreenBoundary from './ScreenBoundary';
 import { acceptCurrentUrl, confirmDiscard, hasUnsaved, lastAppUrl, pushUrl, sectionUrl, type NavParams } from './nav';
 
 // Screens other than the calendar (the default) load on first use: the first download stays small.
@@ -121,14 +122,14 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
   }
 
   /** Every screen change goes through here: unsaved-edit guard, address bar, then state. */
-  function go(id: SectionId, params: NavParams = {}) {
+  async function go(id: SectionId, params: NavParams = {}) {
     const sameScreen = id === active && !notFound;
     // The menu entry of the screen already shown: nothing to do (and nothing to lose).
     if (sameScreen && !params.tab && !params.post) {
       setMenuOpen(false);
       return;
     }
-    if (!sameScreen && !confirmDiscard()) return;
+    if (!sameScreen && !(await confirmDiscard())) return;
     pushUrl(sectionUrl(id, params));
     setMenuOpen(false);
     setFocusPostId(params.post ?? null);
@@ -143,11 +144,13 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
 
   // Back / Forward: show the screen the address bar now points at.
   useEffect(() => {
-    function onPopState() {
-      if (hasUnsaved() && !confirmDiscard()) {
-        // Stay: put the address of the screen that is still shown back on top.
+    async function onPopState() {
+      if (hasUnsaved()) {
+        // Stay while asking: put the address of the screen that is still shown back on top.
+        const target = window.location.pathname + window.location.search;
         window.history.pushState(null, '', lastAppUrl());
-        return;
+        if (!(await confirmDiscard())) return;
+        window.history.pushState(null, '', target);
       }
       acceptCurrentUrl();
       setMenuOpen(false);
@@ -203,7 +206,7 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
   }, []);
 
   async function signOut() {
-    if (!confirmDiscard()) return;
+    if (!(await confirmDiscard())) return;
     try {
       await logout();
     } finally {
@@ -361,6 +364,7 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
           {notFound ? t.notFound.title : title}
         </h1>
         {!notFound && <p className="muted">{description}</p>}
+        <ScreenBoundary key={screenKey}>
         <Suspense fallback={<div className="loading">{t.loading}</div>}>
         {notFound ? (
           <section className="card">
@@ -391,6 +395,7 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
           <div className="placeholder">{t.comingInPhase(section.phase)}</div>
         )}
         </Suspense>
+        </ScreenBoundary>
       </main>
     </div>
   );

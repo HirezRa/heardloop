@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { saveUiPrefs, type Me } from './api';
 import { t } from './i18n';
 import { ACCENTS, applyPrefs, PREFS, type DateFormat, type FontSize, type Theme, type TimeFormat, type UiPrefs } from './prefs';
@@ -13,8 +13,16 @@ export default function AppearanceSettings({ me, onMeChange }: { me: Me; onMeCha
   const [busy, setBusy] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(me.ui_prefs);
 
+  // Leaving the tab without saving drops the live preview. A save remounts the app, so only unsaved previews revert.
+  const previewing = useRef(false);
+  const savedPrefs = me.ui_prefs;
+  useEffect(() => () => {
+    if (previewing.current) applyPrefs(savedPrefs);
+  }, []);
+
   /** Cosmetic changes show at once; the saved preferences come back if the user leaves without saving. */
   function preview(next: UiPrefs) {
+    previewing.current = true;
     setDraft(next);
     applyPrefs({ ...PREFS, theme: next.theme, font_size: next.font_size, accent: next.accent });
   }
@@ -24,6 +32,7 @@ export default function AppearanceSettings({ me, onMeChange }: { me: Me; onMeCha
     setMsg({});
     try {
       const saved = await saveUiPrefs(draft);
+      previewing.current = false;
       onMeChange({ ...me, ui_prefs: saved }); // App applies and remounts with the new language/formats
       setMsg({ ok: t.settings.saved });
     } catch {
@@ -34,6 +43,7 @@ export default function AppearanceSettings({ me, onMeChange }: { me: Me; onMeCha
   }
 
   function revert() {
+    previewing.current = false;
     setDraft(me.ui_prefs);
     applyPrefs(me.ui_prefs);
     setMsg({});
@@ -98,14 +108,14 @@ export default function AppearanceSettings({ me, onMeChange }: { me: Me; onMeCha
         </div>
         <div className="pref">
           <span className="pref-label">{t.appearance.accent}</span>
-          <div className="choices color-row" role="radiogroup">
+          <div className="choices color-row" role="radiogroup" aria-label={t.appearance.accent}>
             {ACCENTS.map((c) => (
               <button
                 key={c}
                 type="button"
                 role="radio"
                 aria-checked={draft.accent === c}
-                aria-label={c}
+                aria-label={t.appearance.accentNames[c] ?? c}
                 className={draft.accent === c ? 'swatch active' : 'swatch'}
                 style={{ background: c }}
                 disabled={busy}

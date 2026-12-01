@@ -7,7 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-01
+
+Long screens made shorter and easier to scan, one way to clear lists, and in-app dialogs. From a UX review of
+every screen in a browser. Also the first published release of the 0.13.0 changes below.
+
+### Security
+
+- Backend: opentelemetry-api 1.45.2 (CVE-2026-126360) (#124).
+
+### Added
+
+- One way to clear lists: a "Clear…" panel (older than a date / everything) and row checkboxes with a bar for the
+  picked rows, used by the activity log, notifications and the webhook delivery log.
+- Notifications can be cleared (picked ones, all, or older than a date). Cleared notifications are hidden, not
+  deleted, so reminders are not sent again (migration 0020, `notifications.dismissed_at`).
+- Webhook delivery log can be cleared by owners; queued deliveries stay.
+- Posts: search and a status filter; the editor and the post list are tabs, published posts show the newest five.
+- Campaigns: the selected campaign is in the address (`?campaign=`); a campaign past its end date offers
+  "Mark as completed". The list groups open and finished campaigns (finished: newest five), with a search once
+  there are more than five; a campaign shows its posts and its details as two tabs.
+- A screen that fails to render shows a message with a reload button instead of a blank page.
+
+### Changed
+
+- Reports: sections show five rows with "Show all"; the strongest posts are a table; weekday and hour are
+  tables with a column per audience; posts without metrics fold away.
+- In-app dialogs replace the browser's confirm and prompt boxes (themed, right-to-left, multi-line comments).
+- The sidebar stays in view while scrolling and no longer shifts between short and long screens.
+- Notifications are grouped (new, earlier, older than 30 days).
+- Campaigns and templates open on the list; the form appears after "New" or picking an item.
+- Date fields use a line icon for the picker; filters say "Reset filters".
+
+### Fixed
+
+- Broken character at the end of a cut post preview; hashtags and English names shown in the right order and
+  cut at their end in right-to-left screens.
+- Table cells with dates, codes and time zones line up under their headings in right-to-left tables.
+- Leaving Appearance without saving drops the preview; the post text field has a real label; the measurement
+  delete button and the colour swatches have names for screen readers.
+
 ## [0.13.0] - 2026-11-03
+
+Not published as a separate release (its release build failed on a dependency advisory); these changes ship in 0.14.0.
 
 Release readiness: fixes from a pre-launch review of accessibility (WCAG 2.1 AA / IS 5568), privacy, mobile,
 performance, links and security, checked again in a browser (axe-core, every screen at 360/390/768 px).

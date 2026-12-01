@@ -420,6 +420,8 @@ class Notification(Base):
     data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)  # small; never secrets or post text
     created_at: Mapped[datetime] = _ts()
     read_at: Mapped[datetime | None] = _ts(nullable=True)
+    # Cleared by the user: hidden from the list, kept so reminders are not sent again (see migration 0020).
+    dismissed_at: Mapped[datetime | None] = _ts(nullable=True)
     email_status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|sent|skipped|failed
     email_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 

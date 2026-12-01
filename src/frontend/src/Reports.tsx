@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   getPost,
@@ -24,6 +24,7 @@ import { displaySnippet } from './postText';
 import { CreateFromExport, importErrorText } from './ImportExport';
 import { barTooFew, bucketMetric, type ReportBarMetric } from './reportBars';
 import { truncateCodePoints } from './textCut';
+import ShowMore, { SHOW_FIRST } from './ShowMore';
 
 /** One file of a bulk import. `needs_post`: the post is not in Heardloop; waiting for the user's decision. */
 interface FileResult {
@@ -101,9 +102,13 @@ function Bars({
     if (metric === 'impressions') return v.toLocaleString();
     return format(v);
   };
+  const [all, setAll] = useState(false);
+  const listId = useId();
   return (
-    <div className="bars">
+    <>
+    <div className="bars" id={listId}>
       {buckets.map((b, i) => {
+        if (!all && i >= SHOW_FIRST) return null;
         const v = values[i];
         const empty = metric ? v === null : b.posts === 0;
         const few = barTooFew(b);
@@ -122,9 +127,10 @@ function Bars({
             title={titleParts.join(' · ')}
           >
             <span className="bar-label">
-              {label(b)}
+              <span className="bar-name" dir="auto">
+                {label(b)}
+              </span>
               <span className="bar-n muted" dir="ltr">
-                {' '}
                 ({nLabel})
               </span>
             </span>
@@ -147,6 +153,94 @@ function Bars({
         );
       })}
     </div>
+    <ShowMore total={buckets.length} expanded={all} onToggle={() => setAll((x) => !x)} controls={listId} />
+    </>
+  );
+}
+
+/**
+ * Weekday or hour as a table: one row per day/hour, one column per audience clock. Audiences are never averaged
+ * together, so each column scales its own bars. Small samples get a "*" (not only a grey colour).
+ */
+function TimeTable({
+  groups,
+  rows,
+  allKeys,
+  rowLabel,
+  rowHeader,
+  metric,
+  groupLabel,
+}: {
+  groups: ReportTimeGroup[];
+  rows: (g: ReportTimeGroup) => ReportBucket[];
+  /** Every day / hour in display order; by default only those with posts show, at most SHOW_FIRST. */
+  allKeys: string[];
+  rowLabel: (key: string) => string;
+  rowHeader: string;
+  metric: ReportBarMetric;
+  groupLabel: (g: ReportTimeGroup) => string;
+}) {
+  const cols = groups.map((g) => {
+    const byKey = new Map(rows(g).map((b) => [b.key, b]));
+    const max = Math.max(1e-9, ...rows(g).map((b) => bucketMetric(b, metric) ?? 0));
+    return { g, byKey, max };
+  });
+  const fmt = (v: number) => (metric === 'engagement_rate' ? `${(v * 100).toFixed(1)}%` : Math.round(v).toLocaleString());
+  const [all, setAll] = useState(false);
+  const tableId = useId();
+  const active = allKeys.filter((k) => cols.some(({ byKey }) => (byKey.get(k)?.posts ?? 0) > 0));
+  const rowKeys = all ? allKeys : active.slice(0, SHOW_FIRST);
+  return (
+    <>
+    <div className="table-wrap">
+      <table className="table time-table" id={tableId}>
+        <thead>
+          <tr>
+            <th scope="col">{rowHeader}</th>
+            {cols.map(({ g }) => (
+              <th key={g.key} scope="col" dir="auto">
+                {groupLabel(g)} <span className="muted small">({t.reports.postsCount(g.posts)})</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rowKeys.map((key) => (
+            <tr key={key}>
+              <th scope="row">{rowLabel(key)}</th>
+              {cols.map(({ g, byKey, max }) => {
+                const b = byKey.get(key);
+                const v = b ? bucketMetric(b, metric) : null;
+                const few = !!b && barTooFew(b);
+                return (
+                  <td key={g.key} className={`${b?.weekend ? 'weekend' : ''}${few ? ' too-few' : ''}`}>
+                    {v === null ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      <span className="cell-bar">
+                        <span className="bar-track">
+                          <span className="bar-fill" style={{ width: `${(v / max) * 100}%` }} />
+                        </span>
+                        <span className="cell-value" dir="ltr">
+                          {fmt(v)}
+                          {few ? '*' : ''}
+                        </span>
+                        <span className="muted small" dir="ltr">
+                          n={b?.posts}
+                        </span>
+                      </span>
+                    )}
+                    {b?.weekend && <span className="visually-hidden"> ({t.reports.weekend})</span>}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <ShowMore total={allKeys.length} expanded={all} onToggle={() => setAll((x) => !x)} controls={tableId} />
+    </>
   );
 }
 
@@ -304,6 +398,8 @@ export default function Reports({ me, onOpenPost }: { me: Me; onOpenPost: (postI
   const [clock, setClock] = useState<ReportClock>('audience');
   const [barMetric, setBarMetric] = useState<ReportBarMetric>(loadBarMetric);
   const [report, setReport] = useState<Report | null>(null);
+  const [allTop, setAllTop] = useState(false);
+  const [allUnmeasured, setAllUnmeasured] = useState(false);
 
   const chooseBarMetric = (m: ReportBarMetric) => {
     setBarMetric(m);
@@ -420,11 +516,11 @@ export default function Reports({ me, onOpenPost }: { me: Me; onOpenPost: (postI
   const weekdayLabel = (key: string) => weekday.format(new Date(2024, 0, 1 + Number(key)));
   const pct = (v: number | null) => (v === null ? '-' : `${(v * 100).toFixed(1)}%`);
   const audienceLabel = (b: ReportBucket) => (b.key === 'none' ? t.reports.noAudience : (b.label ?? b.key));
-  /** "IL · Asia/Jerusalem", "No audience · …" or "Workspace clock · …": every chart says which clock it uses. */
-  const groupTitle = (g: ReportTimeGroup) =>
+  /** Column head of the weekday/hour tables: audience code and city of its zone ("IL · Jerusalem"). */
+  const timeGroupLabel = (g: ReportTimeGroup) =>
     g.key === 'workspace'
       ? t.reports.workspaceClock(g.time_zone)
-      : `${g.key === 'none' ? t.reports.noAudience : (g.label ?? g.key)} · ${g.time_zone}`;
+      : `${g.key === 'none' ? t.reports.noAudience : (g.label ?? g.key)} · ${g.time_zone.split('/').pop()?.replace(/_/g, ' ')}`;
   return (
     <div className="reports">
       <div className="filters">
@@ -605,30 +701,89 @@ export default function Reports({ me, onOpenPost }: { me: Me; onOpenPost: (postI
             <Trend buckets={report.trend} />
           </section>
 
+          <section className="card">
+            <div className="row-between">
+              <h2>{t.reports.topPosts}</h2>
+              <ShowMore total={report.top_posts.length} expanded={allTop} onToggle={() => setAllTop((v) => !v)} controls="top-posts" />
+            </div>
+            {report.top_posts.length === 0 ? (
+              <p className="muted small">{t.reports.noData}</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="table top-table" id="top-posts">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="num">#</th>
+                      <th scope="col">{t.reports.colPost}</th>
+                      <th scope="col">{t.reports.colPublished}</th>
+                      <th scope="col">{t.reports.colAudience}</th>
+                      <th scope="col" className="num">{t.reports.impressions}</th>
+                      <th scope="col" className="num">{t.reports.engagement}</th>
+                      <th scope="col" className="num">{t.reports.metricEngagementRate}</th>
+                      <th scope="col">{t.reports.colMeasured}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(allTop ? report.top_posts : report.top_posts.slice(0, SHOW_FIRST)).map((p, i) => (
+                      <tr key={p.post_id}>
+                        <td className="num muted">{i + 1}</td>
+                        <td className="top-post">
+                          <button type="button" className="link" onClick={() => onOpenPost(p.post_id)}>
+                            <SnippetText snippet={p.snippet} />
+                          </button>
+                          {(p.preliminary || p.off_window) && (
+                            <span className="muted small">
+                              {p.preliminary ? t.reports.preliminaryTag : ''}
+                              {p.preliminary && p.off_window ? ' · ' : ''}
+                              {p.off_window ? `⚠ ${t.reports.offWindowTag}` : ''}
+                            </span>
+                          )}
+                        </td>
+                        <td className="nowrap">
+                          <bdi dir="ltr">{formatDate(p.published_at)}</bdi>
+                        </td>
+                        <td className="nowrap">
+                          <bdi dir="ltr">{p.audience_code ?? '—'}</bdi>
+                        </td>
+                        <td className="num">{p.impressions?.toLocaleString() ?? '—'}</td>
+                        <td className="num">{p.engagement.toLocaleString()}</td>
+                        <td className="num">{pct(p.engagement_rate)}</td>
+                        <td className="nowrap">
+                          {p.measured_age_days === null ? '—' : t.reports.windowDays(Math.round(p.measured_age_days))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Everything below follows the bar metric chosen here. */}
+          <div className="report-metric-switch" role="group" aria-label={t.reports.barMetric}>
+            <span className="muted small">{t.reports.barMetric}</span>
+            <div className="segmented">
+              <button
+                type="button"
+                aria-pressed={barMetric === 'engagement_rate'}
+                onClick={() => chooseBarMetric('engagement_rate')}
+              >
+                {t.reports.metricEngagementRate}
+              </button>
+              <button
+                type="button"
+                aria-pressed={barMetric === 'impressions'}
+                onClick={() => chooseBarMetric('impressions')}
+              >
+                {t.reports.metricImpressions}
+              </button>
+            </div>
+          </div>
+
           <div className="report-grid">
             <section className="card">
-              <h2>{t.reports.topPosts}</h2>
-              {report.top_posts.length === 0 && <p className="muted small">{t.reports.noData}</p>}
-              <ol className="top-list">
-                {report.top_posts.map((p) => (
-                  <li key={p.post_id}>
-                    <button type="button" className="link" onClick={() => onOpenPost(p.post_id)}>
-                      <SnippetText snippet={p.snippet} />
-                    </button>
-                    <span className="muted small" dir="ltr">
-                      {formatDate(p.published_at)}
-                      {p.audience_code ? ` · ${p.audience_code}` : ''} · {p.impressions?.toLocaleString() ?? '-'} / {p.engagement} · {pct(p.engagement_rate)}
-                      {p.measured_age_days !== null && ` · ${t.reports.measuredAfter(Math.round(p.measured_age_days))}`}
-                      {p.preliminary ? ` · ${t.reports.preliminaryTag}` : ''}
-                      {p.off_window ? ` · ⚠ ${t.reports.offWindowTag}` : ''}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </section>
-            <section className="card">
               <h2>{t.reports.byCampaign}</h2>
-              <Bars buckets={report.by_campaign} value={(b) => b.engagement} label={(b) => b.label ?? t.reports.noCampaign} />
+              <Bars buckets={[...report.by_campaign].sort((a, b) => b.engagement - a.engagement)} value={(b) => b.engagement} label={(b) => b.label ?? t.reports.noCampaign} />
             </section>
             {(audiences.length > 0 || report.by_audience.length > 1) && (
               <section className="card">
@@ -637,61 +792,6 @@ export default function Reports({ me, onOpenPost }: { me: Me; onOpenPost: (postI
                 <p className="muted small">{t.reports.audienceHint}</p>
               </section>
             )}
-            <div className="report-metric-switch" role="group" aria-label={t.reports.barMetric}>
-              <span className="muted small">{t.reports.barMetric}</span>
-              <div className="segmented">
-                <button
-                  type="button"
-                  aria-pressed={barMetric === 'engagement_rate'}
-                  onClick={() => chooseBarMetric('engagement_rate')}
-                >
-                  {t.reports.metricEngagementRate}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={barMetric === 'impressions'}
-                  onClick={() => chooseBarMetric('impressions')}
-                >
-                  {t.reports.metricImpressions}
-                </button>
-              </div>
-            </div>
-            <section className="card">
-              <h2>{t.reports.byWeekday}</h2>
-              {report.by_time.length === 0 && <p className="muted small">{t.reports.noData}</p>}
-              {report.by_time.map((g) => (
-                <div key={g.key} className="time-group">
-                  <h3 className="time-group-title" dir="auto">
-                    {groupTitle(g)} <span className="muted small">· {t.reports.postsCount(g.posts)}</span>
-                  </h3>
-                  <Bars buckets={g.by_weekday} metric={barMetric} label={(b) => weekdayLabel(b.key)} />
-                </div>
-              ))}
-              <p className="muted small">
-                {barMetric === 'engagement_rate' ? t.reports.rateHint : t.reports.impressionsHint}{' '}
-                {clock === 'audience' ? t.reports.clockAudienceHint : t.reports.clockWorkspaceHint}
-              </p>
-            </section>
-            <section className="card">
-              <h2>{t.reports.byHour}</h2>
-              {report.by_time.length === 0 && <p className="muted small">{t.reports.noData}</p>}
-              {report.by_time.map((g) => (
-                <div key={g.key} className="time-group">
-                  <h3 className="time-group-title" dir="auto">
-                    {groupTitle(g)} <span className="muted small">· {t.reports.postsCount(g.posts)}</span>
-                  </h3>
-                  <Bars
-                    buckets={g.by_hour}
-                    metric={barMetric}
-                    label={(b) => `${b.key.padStart(2, '0')}:00`}
-                  />
-                </div>
-              ))}
-              <p className="muted small">
-                {barMetric === 'engagement_rate' ? t.reports.rateHint : t.reports.impressionsHint}{' '}
-                {clock === 'audience' ? t.reports.clockAudienceHint : t.reports.clockWorkspaceHint}
-              </p>
-            </section>
             <section className="card">
               <h2>{t.reports.byMedia}</h2>
               <Bars
@@ -699,28 +799,76 @@ export default function Reports({ me, onOpenPost }: { me: Me; onOpenPost: (postI
                 metric={barMetric}
                 label={(b) => t.reports.media[b.key as 'none' | 'image' | 'video' | 'link']}
               />
-              <p className="muted small">
-                {barMetric === 'engagement_rate' ? t.reports.rateHint : t.reports.impressionsHint}
-              </p>
-            </section>
-            <section className="card">
-              <h2>{t.reports.unmeasured}</h2>
-              {report.unmeasured.length === 0 ? (
-                <p className="muted small">{t.reports.allMeasured}</p>
-              ) : (
-                <ul className="top-list">
-                  {report.unmeasured.map((p) => (
-                    <li key={p.post_id}>
-                      <button type="button" className="link" onClick={() => onOpenPost(p.post_id)}>
-                        <SnippetText snippet={p.snippet} />
-                      </button>
-                      <span className="muted small" dir="ltr">{formatDate(p.published_at)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
             </section>
           </div>
+
+          <section className="card">
+            <h2>{t.reports.whenToPost}</h2>
+            {report.by_time.length === 0 ? (
+              <p className="muted small">{t.reports.noData}</p>
+            ) : (
+              <>
+                <div className="time-tables">
+                  <div>
+                    <h3>{t.reports.byWeekday}</h3>
+                    <TimeTable
+                      groups={report.by_time}
+                      rows={(g) => g.by_weekday}
+                      allKeys={LOCALE === 'he' ? ['6', '0', '1', '2', '3', '4', '5'] : ['0', '1', '2', '3', '4', '5', '6']}
+                      rowLabel={weekdayLabel}
+                      rowHeader={t.reports.colDay}
+                      metric={barMetric}
+                      groupLabel={timeGroupLabel}
+                    />
+                  </div>
+                  <div>
+                    <h3>{t.reports.byHour}</h3>
+                    <TimeTable
+                      groups={report.by_time}
+                      rows={(g) => g.by_hour}
+                      allKeys={Array.from({ length: 24 }, (_, h) => String(h))}
+                      rowLabel={(k) => `${k.padStart(2, '0')}:00`}
+                      rowHeader={t.reports.colHour}
+                      metric={barMetric}
+                      groupLabel={timeGroupLabel}
+                    />
+                  </div>
+                </div>
+                <p className="muted small">
+                  {barMetric === 'engagement_rate' ? t.reports.rateHint : t.reports.impressionsHint}{' '}
+                  {report.by_time.length > 1 ? t.reports.timeTableHint : ''}{' '}
+                  {clock === 'audience' ? t.reports.clockAudienceHint : t.reports.clockWorkspaceHint}
+                </p>
+                <p className="muted small">{t.reports.tooFewLegend}</p>
+              </>
+            )}
+          </section>
+
+          {report.unmeasured.length > 0 && (
+            <details className="card unmeasured">
+              <summary>
+                <h2>
+                  {t.reports.unmeasured} ({report.unmeasured.length})
+                </h2>
+              </summary>
+              <ul className="top-list" id="unmeasured-posts">
+                {(allUnmeasured ? report.unmeasured : report.unmeasured.slice(0, SHOW_FIRST)).map((p) => (
+                  <li key={p.post_id}>
+                    <button type="button" className="link" onClick={() => onOpenPost(p.post_id)}>
+                      <SnippetText snippet={p.snippet} />
+                    </button>
+                    <span className="muted small" dir="ltr">{formatDate(p.published_at)}</span>
+                  </li>
+                ))}
+              </ul>
+              <ShowMore
+                total={report.unmeasured.length}
+                expanded={allUnmeasured}
+                onToggle={() => setAllUnmeasured((v) => !v)}
+                controls="unmeasured-posts"
+              />
+            </details>
+          )}
         </>
       )}
     </div>

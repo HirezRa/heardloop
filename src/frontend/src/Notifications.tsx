@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ClearPanel, ListTools, SelectAll, SelectionBar, useSelection } from './ClearTools';
+import ShowMore, { SHOW_FIRST } from './ShowMore';
 import {
+  dismissNotifications,
   getNotificationPrefs,
   listNotifications,
   markAllNotificationsRead,
@@ -74,18 +77,22 @@ export default function Notifications({
   const [items, setItems] = useState<AppNotification[]>([]);
   const [prefs, setPrefs] = useState<{ email_notifications: boolean; email_available: boolean } | null>(null);
   const [error, setError] = useState('');
+  const [ok, setOk] = useState('');
+  const picked = useSelection<string>();
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const load = useCallback(() => {
-    listNotifications()
+    return listNotifications()
       .then((page) => {
         setItems(page.items);
+        picked.keep(page.items.map((n) => n.id));
         onUnreadChange(page.unread);
       })
       .catch(() => setError(t.errors.generic));
   }, [onUnreadChange]);
 
   useEffect(() => {
-    load();
+    void load();
     getNotificationPrefs().then(setPrefs).catch(() => setPrefs(null));
   }, [load]);
 
@@ -113,19 +120,80 @@ export default function Notifications({
   }
 
   const unread = items.filter((n) => !n.read_at).length;
+  // Unread first, then read ones from the last 30 days; older read ones fold away.
+  const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
+  const groups = [
+    { key: 'new', title: t.notifications.groupNew, list: items.filter((n) => !n.read_at) },
+    { key: 'earlier', title: t.notifications.groupEarlier, list: items.filter((n) => n.read_at && Date.parse(n.created_at) >= cutoff) },
+  ];
+  const older = items.filter((n) => n.read_at && Date.parse(n.created_at) < cutoff);
+  // Each group shows its newest few; the rest on request.
+  const renderList = (key: string, list: AppNotification[]) => {
+    const all = !!expanded[key];
+    return (
+      <>
+        <ul className="queue notif-list" id={`notif-${key}`}>
+          {(all ? list : list.slice(0, SHOW_FIRST)).map((n) => (
+            <li key={n.id} className={picked.has(n.id) ? 'notif-row picked' : 'notif-row'}>
+              <input
+                type="checkbox"
+                className="notif-pick"
+                checked={picked.has(n.id)}
+                onChange={() => picked.toggle(n.id)}
+                aria-label={`${t.clear.selectItem}: ${describe(n)}`}
+              />
+              <button type="button" className={n.read_at ? 'notif' : 'notif unread'} onClick={() => void open(n)}>
+                <span className="notif-dot" aria-hidden="true" />
+                <span className="notif-text" dir="auto">
+                  {describe(n)}
+                </span>
+                <span className="muted small">{fmt.format(new Date(n.created_at))}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <ShowMore
+          total={list.length}
+          expanded={all}
+          onToggle={() => setExpanded((e) => ({ ...e, [key]: !all }))}
+          controls={`notif-${key}`}
+        />
+      </>
+    );
+  };
+  const shownIds = [
+    ...groups.flatMap((g) => (expanded[g.key] ? g.list : g.list.slice(0, SHOW_FIRST))),
+    ...(expanded.older ? (expanded.olderList ? older : older.slice(0, SHOW_FIRST)) : []),
+  ].map((n) => n.id);
 
   return (
     <section className="card">
-      <div className="row-between">
+      <div className="list-heading">
         <h2>{t.notifications.title}</h2>
-        {unread > 0 && (
-          <button
-            type="button"
-            className="link"
-            onClick={() => markAllNotificationsRead().then(load).catch(() => setError(t.errors.generic))}
-          >
-            {t.notifications.markAll}
-          </button>
+        <div className="list-heading-actions">
+          {unread > 0 && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => markAllNotificationsRead().then(load).catch(() => setError(t.errors.generic))}
+            >
+              {t.notifications.markAll}
+            </button>
+          )}
+        </div>
+        {items.length > 0 && (
+          <ClearPanel
+            hint={t.notifications.clearHint}
+            confirmAll={t.notifications.clearConfirmAll}
+            confirmBefore={t.notifications.clearConfirmBefore}
+            done={t.notifications.cleared}
+            errorText={() => t.errors.generic}
+            onClear={async (mode, before) => {
+              const res = await dismissNotifications(mode === 'all' ? { all: true } : { before: before ?? '' });
+              await load();
+              return res.dismissed;
+            }}
+          />
         )}
       </div>
       {prefs && (
@@ -141,19 +209,48 @@ export default function Notifications({
         </label>
       )}
       {items.length === 0 && <p className="muted">{t.notifications.none}</p>}
-      <ul className="queue notif-list">
-        {items.map((n) => (
-          <li key={n.id}>
-            <button type="button" className={n.read_at ? 'notif' : 'notif unread'} onClick={() => void open(n)}>
-              <span className="notif-dot" aria-hidden="true" />
-              <span className="notif-text" dir="auto">
-                {describe(n)}
-              </span>
-              <span className="muted small">{fmt.format(new Date(n.created_at))}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <ListTools show={items.length > 0}>
+          <SelectAll keys={shownIds} selection={picked} />
+          <SelectionBar
+            count={picked.size}
+            confirmText={t.notifications.clearConfirmSelected}
+            onCancel={picked.clear}
+            onClear={async () => {
+              try {
+                const res = await dismissNotifications({ ids: [...picked.picked] });
+                setOk(t.notifications.cleared(res.dismissed));
+                await load();
+              } catch {
+                setError(t.errors.generic);
+              }
+            }}
+          />
+      </ListTools>
+      {ok && (
+        <p className="ok" role="status">
+          {ok}
+        </p>
+      )}
+      {groups.map(
+        (g) =>
+          g.list.length > 0 && (
+            <div key={g.key}>
+              <h3 className="notif-group">
+                {g.title} <span className="muted">({g.list.length})</span>
+              </h3>
+              {renderList(g.key, g.list)}
+            </div>
+          ),
+      )}
+      {older.length > 0 && (
+        <details className="notif-older" onToggle={(e) => {
+            const open = e.currentTarget.open; // read now: the event target is gone when the updater runs
+            setExpanded((x) => ({ ...x, older: open }));
+          }}>
+          <summary>{t.notifications.groupOlder(older.length)}</summary>
+          {renderList('olderList', older)}
+        </details>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );

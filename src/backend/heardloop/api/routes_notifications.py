@@ -7,8 +7,8 @@ from typing import Annotated, Any
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select, update
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import delete, func, select, update
 
 from heardloop import audit
 from heardloop.api.deps import (
@@ -49,6 +49,36 @@ class NotificationOut(BaseModel):
 class NotificationPage(BaseModel):
     items: list[NotificationOut]
     unread: int
+
+
+class _ClearTarget(Strict):
+    """What to clear from a list: the picked rows (`ids`, at most a page), everything (`all`), or rows created
+    before a moment (`before`). Exactly one of the three. Shared by notifications and webhook deliveries."""
+
+    all: bool = False
+    before: datetime | None = None
+
+    @field_validator("before")
+    @classmethod
+    def _aware(cls, v: datetime | None) -> datetime | None:
+        if v is not None and (v.tzinfo is None or v.utcoffset() is None):
+            raise ValueError("before must include a time zone offset")
+        return v
+
+    @model_validator(mode="after")
+    def _one_target(self) -> "_ClearTarget":
+        targets = [getattr(self, "ids", None) is not None, self.all, self.before is not None]
+        if sum(targets) != 1:
+            raise ValueError("send exactly one of ids, all=true or before")
+        return self
+
+
+class DismissIn(_ClearTarget):
+    ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=100)
+
+
+class ClearDeliveriesIn(_ClearTarget):
+    ids: list[int] | None = Field(default=None, min_length=1, max_length=100)
 
 
 class Preferences(Strict):
@@ -108,7 +138,7 @@ def _mine(principal: CurrentPrincipal):  # type: ignore[no-untyped-def]
             (Membership.workspace_id == Notification.workspace_id)
             & (Membership.user_id == Notification.user_id),
         )
-        .where(Notification.user_id == principal.user.id)
+        .where(Notification.user_id == principal.user.id, Notification.dismissed_at.is_(None))
     )
 
 
@@ -180,6 +210,26 @@ async def mark_all_read(principal: CurrentPrincipal, db: Db) -> None:
         .values(read_at=utcnow())
     )
     await db.commit()
+
+
+@router.post("/api/v1/notifications/dismiss")
+async def dismiss(body: DismissIn, principal: CurrentPrincipal, db: Db) -> dict[str, int]:
+    """Clears notifications from the user's list (only their own). They count as read from then on."""
+    now = utcnow()
+    stmt = update(Notification).where(
+        Notification.user_id == principal.user.id, Notification.dismissed_at.is_(None)
+    )
+    if body.ids is not None:
+        stmt = stmt.where(Notification.id.in_(body.ids))
+    elif body.before is not None:
+        stmt = stmt.where(Notification.created_at < body.before)
+    result = await db.execute(
+        stmt.values(dismissed_at=now, read_at=func.coalesce(Notification.read_at, now)).execution_options(
+            synchronize_session=False
+        )
+    )
+    await db.commit()
+    return {"dismissed": int(result.rowcount)}  # type: ignore[attr-defined]
 
 
 @router.get("/api/v1/notifications/preferences")
@@ -316,6 +366,25 @@ async def test_webhook(access: ManageSettings, db: Db) -> dict[str, bool]:
         raise HTTPException(status.HTTP_409_CONFLICT, "webhook_not_configured")
     await db.commit()
     return {"queued": True}
+
+
+@router.post("/api/v1/workspaces/{workspace_id}/webhook/deliveries/clear")
+async def clear_deliveries(
+    body: ClearDeliveriesIn, access: ManageSettings, request: Request, db: Db
+) -> dict[str, int]:
+    """Deletes finished deliveries (sent or failed) from the log. Queued ones stay: they are the outbox."""
+    stmt = delete(WebhookDelivery).where(
+        WebhookDelivery.workspace_id == access.workspace_id, WebhookDelivery.status != "pending"
+    )
+    if body.ids is not None:
+        stmt = stmt.where(WebhookDelivery.id.in_(body.ids))
+    elif body.before is not None:
+        stmt = stmt.where(WebhookDelivery.created_at < body.before)
+    result = await db.execute(stmt.execution_options(synchronize_session=False))
+    deleted = int(result.rowcount or 0)  # type: ignore[attr-defined]
+    _record(db, access, request, "workspace.webhook_deliveries_cleared", deleted=deleted)
+    await db.commit()
+    return {"deleted": deleted}
 
 
 @router.get("/api/v1/workspaces/{workspace_id}/webhook/deliveries")

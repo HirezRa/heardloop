@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
+  clearWebhookDeliveries,
   deleteWebhook,
   getWebhook,
   listWebhookDeliveries,
@@ -11,7 +12,9 @@ import {
   type WebhookDelivery,
 } from './api';
 import { t } from './i18n';
+import { askConfirm } from './dialogs';
 import { formatDateTime } from './dates';
+import { ClearPanel, ListTools, SelectAll, SelectionBar, useSelection } from './ClearTools';
 
 /**
  * Plain http:// to a public address sends the signed payload (and, when turned on, post text and names)
@@ -56,6 +59,7 @@ export default function WebhookSettings({ workspaceId }: { workspaceId: string }
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
   const [busy, setBusy] = useState(false);
+  const picked = useSelection<number>();
 
   const load = useCallback(() => {
     getWebhook(workspaceId)
@@ -67,6 +71,15 @@ export default function WebhookSettings({ workspaceId }: { workspaceId: string }
       .catch((e) => setMsg({ error: errorText(e) }));
     listWebhookDeliveries(workspaceId).then(setDeliveries).catch(() => setDeliveries([]));
   }, [workspaceId]);
+  const reloadDeliveries = () =>
+    listWebhookDeliveries(workspaceId)
+      .then((list) => {
+        setDeliveries(list);
+        picked.keep(list.map((d) => d.id));
+      })
+      .catch(() => setDeliveries([]));
+  // Queued deliveries are the outbox: they cannot be picked or cleared.
+  const finishedIds = deliveries.filter((d) => d.status !== 'pending').map((d) => d.id);
 
   useEffect(load, [load]);
 
@@ -123,8 +136,8 @@ export default function WebhookSettings({ workspaceId }: { workspaceId: string }
             <button
               type="button"
               disabled={busy}
-              onClick={() => {
-                if (window.confirm(t.webhook.confirmRotate)) void run(() => rotateWebhookSecret(workspaceId), t.webhook.rotated);
+              onClick={async () => {
+                if (await askConfirm(t.webhook.confirmRotate)) void run(() => rotateWebhookSecret(workspaceId), t.webhook.rotated);
               }}
             >
               {t.webhook.rotate}
@@ -133,8 +146,8 @@ export default function WebhookSettings({ workspaceId }: { workspaceId: string }
               type="button"
               className="link danger"
               disabled={busy}
-              onClick={() => {
-                if (window.confirm(t.webhook.confirmRemove)) {
+              onClick={async () => {
+                if (await askConfirm(t.webhook.confirmRemove, { danger: true })) {
                   void run(async () => {
                     await deleteWebhook(workspaceId);
                     setSecret(null);
@@ -156,18 +169,70 @@ export default function WebhookSettings({ workspaceId }: { workspaceId: string }
       )}
       {deliveries.length > 0 && (
         <>
-          <h3>{t.webhook.recent}</h3>
+          <div className="list-heading">
+            <h3>{t.webhook.recent}</h3>
+            <ClearPanel
+              hint={t.webhook.clearHint}
+              confirmAll={t.webhook.clearConfirmAll}
+              confirmBefore={t.webhook.clearConfirmBefore}
+              done={t.webhook.cleared}
+              errorText={errorText}
+              onClear={async (mode, before) => {
+                const res = await clearWebhookDeliveries(workspaceId, mode === 'all' ? { all: true } : { before: before ?? '' });
+                await reloadDeliveries();
+                return res.deleted;
+              }}
+            />
+          </div>
+          <ListTools show={finishedIds.length > 0}>
+            <SelectAll keys={finishedIds} selection={picked} />
+            <SelectionBar
+              count={picked.size}
+              confirmText={t.webhook.clearConfirmSelected}
+              onCancel={picked.clear}
+              onClear={async () => {
+                try {
+                  const res = await clearWebhookDeliveries(workspaceId, { ids: [...picked.picked] });
+                  setMsg({ ok: t.webhook.cleared(res.deleted) });
+                  await reloadDeliveries();
+                } catch (e) {
+                  setMsg({ error: errorText(e) });
+                }
+              }}
+            />
+          </ListTools>
           <div className="table-wrap">
             <table className="table small">
+              <thead>
+                <tr>
+                  <th>
+                    <span className="visually-hidden">{t.clear.selectItem}</span>
+                  </th>
+                  <th>{t.settings.when}</th>
+                  <th>{t.webhook.colEvent}</th>
+                  <th>{t.webhook.colStatus}</th>
+                  <th>{t.webhook.colResult}</th>
+                </tr>
+              </thead>
               <tbody>
                 {deliveries.map((d) => (
-                  <tr key={d.id}>
+                  <tr key={d.id} className={picked.has(d.id) ? 'picked' : undefined}>
+                    <td className="pick">
+                      {d.status !== 'pending' && (
+                        <input
+                          type="checkbox"
+                          checked={picked.has(d.id)}
+                          onChange={() => picked.toggle(d.id)}
+                          aria-label={`${t.clear.selectItem}: ${d.event} · ${fmt.format(new Date(d.created_at))}`}
+                        />
+                      )}
+                    </td>
                     <td>{fmt.format(new Date(d.created_at))}</td>
-                    <td dir="ltr">{d.event}</td>
+                    <td><bdi dir="ltr">{d.event}</bdi></td>
                     <td className={d.status === 'failed' ? 'danger' : d.status === 'sent' ? 'ok-text' : ''}>
                       {t.webhook.statuses[d.status]}
                     </td>
-                    <td dir="ltr">{d.last_status_code ?? d.last_error ?? ''}</td>
+                    <td><bdi dir="ltr">{d.last_status_code ?? d.last_error ?? ''}</bdi></td>
                   </tr>
                 ))}
               </tbody>

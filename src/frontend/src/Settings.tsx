@@ -32,6 +32,8 @@ import {
 } from './api';
 import QRCode from 'qrcode';
 import { LOCALE, t } from './i18n';
+import { askConfirm } from './dialogs';
+import { ClearPanel } from './ClearTools';
 import { publishErrorReasonLabel } from './publishErrors';
 import { formatDateTime } from './dates';
 import { DateInput } from './DateInputs';
@@ -388,7 +390,7 @@ function MembersSection({ workspaceId, isOwner, myId }: { workspaceId: string; i
             {members.map((m) => (
               <tr key={m.user_id}>
                 <td>{m.display_name}</td>
-                <td dir="ltr">{m.email}</td>
+                <td><bdi dir="ltr">{m.email}</bdi></td>
                 <td>
                   {isOwner ? (
                     <select
@@ -412,8 +414,8 @@ function MembersSection({ workspaceId, isOwner, myId }: { workspaceId: string; i
                           type="button"
                           className="link"
                           aria-label={t.settings.removeLabel(m.display_name)}
-                          onClick={() => {
-                            if (window.confirm(t.settings.confirmRemove(m.display_name))) {
+                          onClick={async () => {
+                            if (await askConfirm(t.settings.confirmRemove(m.display_name), { danger: true })) {
                               void run(() => removeMember(workspaceId, m.user_id), t.settings.memberRemoved);
                             }
                           }}
@@ -722,67 +724,25 @@ function AuditSection({ workspaceId }: { workspaceId: string }) {
     setDebouncedQ('');
   }
 
-  const [purging, setPurging] = useState(false);
-  const [purgeMode, setPurgeMode] = useState<'all' | 'before'>('before');
-  const [purgeBefore, setPurgeBefore] = useState<string | null>(null);
-  const [purgePassword, setPurgePassword] = useState('');
-  const [purgeMsg, setPurgeMsg] = useState<{ ok?: string; error?: string }>({});
-
-  async function purge() {
-    if (purgeMode === 'before' && !purgeBefore) return setPurgeMsg({ error: t.settings.purgePickDate });
-    if (!window.confirm(purgeMode === 'all' ? t.settings.purgeConfirmAll : t.settings.purgeConfirmBefore)) return;
-    try {
-      const res = await purgeAudit(workspaceId, purgePassword, purgeMode === 'before' ? dayBound(purgeBefore, false) : undefined);
-      setPurgeMsg({ ok: t.settings.purged(res.deleted) });
-      setPurgePassword('');
-      setPurging(false);
-      load();
-    } catch (e) {
-      setPurgeMsg({ error: errorText(e) });
-    }
-  }
-
   const fmt = { format: (d: Date) => formatDateTime(d) };
   return (
     <section className="card audit-log">
-      <div className="audit-heading">
+      <div className="list-heading">
         <h2>{t.settings.audit}</h2>
-        <button type="button" className="link danger" onClick={() => setPurging((p) => !p)}>
-          {t.settings.purgeOpen}
-        </button>
+        <ClearPanel
+          hint={t.settings.purgeHint}
+          confirmAll={t.settings.purgeConfirmAll}
+          confirmBefore={t.settings.purgeConfirmBefore}
+          done={t.settings.purged}
+          needsPassword
+          errorText={errorText}
+          onClear={async (mode, before, password) => {
+            const res = await purgeAudit(workspaceId, password, mode === 'before' ? (before ?? undefined) : undefined);
+            load();
+            return res.deleted;
+          }}
+        />
       </div>
-      {purging && (
-        <div className="purge-box" role="region" aria-label={t.settings.purgeOpen}>
-          <p className="small">{t.settings.purgeHint}</p>
-          <div className="choices" role="radiogroup">
-            <button type="button" role="radio" aria-checked={purgeMode === 'before'} className={purgeMode === 'before' ? 'choice active' : 'choice'} onClick={() => setPurgeMode('before')}>
-              {t.settings.purgeBefore}
-            </button>
-            <button type="button" role="radio" aria-checked={purgeMode === 'all'} className={purgeMode === 'all' ? 'choice active' : 'choice'} onClick={() => setPurgeMode('all')}>
-              {t.settings.purgeAll}
-            </button>
-          </div>
-          <div className="filters">
-            {purgeMode === 'before' && <DateInput value={purgeBefore} onChange={setPurgeBefore} label={t.settings.purgeBefore} />}
-            <input
-              type="password"
-              autoComplete="current-password"
-              placeholder={t.settings.currentPassword}
-              value={purgePassword}
-              onChange={(e) => setPurgePassword(e.target.value)}
-              aria-label={t.settings.currentPassword}
-            />
-            <button type="button" className="danger-btn" disabled={!purgePassword} onClick={() => void purge()}>
-              {t.settings.purgeDo}
-            </button>
-            <button type="button" className="link" onClick={() => setPurging(false)}>
-              {t.posts.close}
-            </button>
-          </div>
-          <Status {...purgeMsg} />
-        </div>
-      )}
-      {!purging && purgeMsg.ok && <Status ok={purgeMsg.ok} />}
       <div className="audit-filters" role="search">
         <input
           type="search"
@@ -808,9 +768,15 @@ function AuditSection({ workspaceId }: { workspaceId: string }) {
             </option>
           ))}
         </select>
-        <DateInput value={from} onChange={setFrom} label={t.settings.filterFrom} />
-        <DateInput value={to} onChange={setTo} min={from ?? undefined} label={t.settings.filterTo} />
-        <button type="button" className="link" disabled={!hasFilter} onClick={clearFilters}>
+        <div className="field">
+          <span>{t.settings.filterFrom}</span>
+          <DateInput value={from} onChange={setFrom} label={t.settings.filterFrom} />
+        </div>
+        <div className="field">
+          <span>{t.settings.filterTo}</span>
+          <DateInput value={to} onChange={setTo} min={from ?? undefined} label={t.settings.filterTo} />
+        </div>
+        <button type="button" className="link filter-reset" disabled={!hasFilter} onClick={clearFilters}>
           {t.settings.clearFilters}
         </button>
       </div>
@@ -828,7 +794,7 @@ function AuditSection({ workspaceId }: { workspaceId: string }) {
           <tbody>
             {items.map((e) => (
               <tr key={e.id}>
-                <td dir="ltr">{fmt.format(new Date(e.at))}</td>
+                <td><bdi dir="ltr">{fmt.format(new Date(e.at))}</bdi></td>
                 <td>{e.actor_name ?? '-'}</td>
                 <td>{(t.auditActions as Record<string, string>)[e.action] ?? e.action}</td>
                 <td className="small">{formatChanges(e.changes, fmt)}</td>
@@ -919,7 +885,7 @@ function MfaSection({ enabled, onChanged }: { enabled: boolean; onChanged: () =>
 
   async function disable(e: FormEvent) {
     e.preventDefault();
-    if (!window.confirm(t.mfa.confirmDisable)) return;
+    if (!(await askConfirm(t.mfa.confirmDisable, { danger: true }))) return;
     setMsg({});
     try {
       await mfaDisable(password, code);

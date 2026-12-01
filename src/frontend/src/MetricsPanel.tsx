@@ -12,6 +12,7 @@ import {
 import { DateInput } from './DateInputs';
 import { formatDateTime } from './dates';
 import { t } from './i18n';
+import { askConfirm } from './dialogs';
 import { capturedAtOf, CreateFromExport, importErrorText } from './ImportExport';
 
 const FIELDS = ['impressions', 'reactions', 'comments', 'reposts', 'clicks', 'saves', 'followers'] as const;
@@ -117,7 +118,7 @@ export default function MetricsPanel({ workspaceId, postId, canWrite }: { worksp
   }
 
   async function remove(entry: MetricsEntry) {
-    if (!window.confirm(t.metrics.confirmDelete)) return;
+    if (!(await askConfirm(t.metrics.confirmDelete, { danger: true }))) return;
     try {
       await deleteMetrics(workspaceId, postId, entry.id);
       load();
@@ -293,14 +294,20 @@ export default function MetricsPanel({ workspaceId, postId, canWrite }: { worksp
               <tbody>
                 {entries.flatMap((e) => [
                   <tr key={e.id}>
-                    <td dir="ltr">{formatDateTime(e.captured_at)}</td>
+                    <td><bdi dir="ltr">{formatDateTime(e.captured_at)}</bdi></td>
                     <td>{t.metrics.sources[e.source as keyof typeof t.metrics.sources] ?? e.source}</td>
                     {FIELDS.map((f) => (
-                      <td key={f} dir="ltr">{e[f] ?? ''}</td>
+                      <td key={f}><bdi dir="ltr">{e[f] ?? ''}</bdi></td>
                     ))}
                     <td>
                       {canWrite && (
-                        <button type="button" className="link danger" onClick={() => void remove(e)}>
+                        <button
+                          type="button"
+                          className="link danger"
+                          aria-label={t.metrics.deleteEntry}
+                          title={t.metrics.deleteEntry}
+                          onClick={() => void remove(e)}
+                        >
                           ×
                         </button>
                       )}

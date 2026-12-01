@@ -1,8 +1,9 @@
 // In-app navigation helpers: the address bar mirrors the screen (?section=, ?tab=, ?post=) so Back/Forward,
 // reload and shared links work, plus a guard for unsaved edits shared by every way of leaving a screen.
+import { askConfirm } from './dialogs';
 import { t } from './i18n';
 
-export type NavParams = { tab?: string; post?: string };
+export type NavParams = { tab?: string; post?: string; campaign?: string };
 
 /** Fired after the app changes the URL itself (pushState fires no popstate); screens with sub-state listen. */
 export const NAV_EVENT = 'heardloop:navigate';
@@ -13,6 +14,7 @@ export function sectionUrl(section: string, params: NavParams = {}): string {
   if (section !== 'calendar') q.set('section', section);
   if (params.tab) q.set('tab', params.tab);
   if (params.post) q.set('post', params.post);
+  if (params.campaign) q.set('campaign', params.campaign);
   const s = q.toString();
   return s ? `/?${s}` : '/';
 }
@@ -60,9 +62,12 @@ export function hasUnsaved(): boolean {
 }
 
 /**
- * True when it is fine to leave: nothing unsaved, or the user agreed to drop the changes. The flag itself is
- * owned by the editor (it clears when the draft is replaced or the editor unmounts).
+ * True when it is fine to leave: nothing unsaved, or the user agreed to drop the changes. Agreeing clears the
+ * flag (the changes are given up), so a second guard on the same move does not ask again.
  */
-export function confirmDiscard(): boolean {
-  return !unsaved || window.confirm(t.ux.unsavedLeave);
+export async function confirmDiscard(): Promise<boolean> {
+  if (!unsaved) return true;
+  const leave = await askConfirm(t.ux.unsavedLeave, { confirmLabel: t.ux.leave, danger: true });
+  if (leave) unsaved = false;
+  return leave;
 }

@@ -299,7 +299,7 @@ export default function Calendar({ me, onOpenPost }: { me: Me; onOpenPost: (post
                     {item.local_time.slice(11, 16)}
                   </span>{' '}
                   {/* Only imported posts can have no text, and the server sends "" for them. */}
-                  <span dir="auto" className={item.snippet ? undefined : 'muted'}>
+                  <span dir="auto" className={item.snippet ? 'cal-snippet' : 'cal-snippet muted'}>
                     {displaySnippet(item.snippet, true, t.calendar.imported).text}
                   </span>
                   <span className="visually-hidden">

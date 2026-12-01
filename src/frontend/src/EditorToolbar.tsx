@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type RefObject } from 'react';
 import { LOCALE, t } from './i18n';
+import { askText } from './dialogs';
 import Icon from './Icon';
 import {
   BULLETS,
@@ -150,8 +151,20 @@ export default function EditorToolbar({
         {btn('↵', t.editor.blankLine, () => insert('\n\n'))}
       </div>
       <div className="tb-group">
-        <span className="emoji-wrap">
-          {btn('😀', t.editor.emoji, () => setEmojiOpen((o) => !o))}
+        <span
+          className="emoji-wrap"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && emojiOpen) {
+              e.stopPropagation();
+              setEmojiOpen(false);
+            }
+          }}
+          onBlur={(e) => {
+            // Close when focus leaves the button and the picker (Tab away, click elsewhere).
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEmojiOpen(false);
+          }}
+        >
+          {btn(<Icon name="smile" size={16} />, t.editor.emoji, () => setEmojiOpen((o) => !o))}
           {emojiOpen && (
             <div className="emoji-pop" role="menu">
               {EMOJI.map((e) => (
@@ -159,6 +172,7 @@ export default function EditorToolbar({
                   key={e}
                   type="button"
                   role="menuitem"
+                  onMouseDown={(e) => e.preventDefault()} // keep focus inside, so onBlur does not close first
                   onClick={() => {
                     insert(e);
                     setEmojiOpen(false);
@@ -170,9 +184,9 @@ export default function EditorToolbar({
             </div>
           )}
         </span>
-        {btn(<Icon name="link" size={16} />, t.editor.link, () => {
+        {btn(<Icon name="link" size={16} />, t.editor.link, async () => {
           const s = selection();
-          const url = window.prompt(t.editor.linkPrompt)?.trim();
+          const url = await askText(t.editor.linkPrompt, { inputType: 'url' });
           if (!url) return;
           if (!/^https?:\/\/\S+$/i.test(url)) return setHint(t.editor.linkInvalid);
           // LinkedIn has no anchor-text links: the URL itself must appear and LinkedIn turns it into a link.

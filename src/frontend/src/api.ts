@@ -665,6 +665,11 @@ export const unreadNotifications = () => request<{ unread: number }>('GET', '/ap
 export const markNotificationRead = (id: string) =>
   request<void>('POST', `/api/v1/notifications/${encodeURIComponent(id)}/read`);
 export const markAllNotificationsRead = () => request<void>('POST', '/api/v1/notifications/read-all');
+/** What a clear endpoint removes: picked rows, everything, or rows created before an instant (ISO with offset). */
+export type ClearTarget<K> = { ids: K[] } | { all: true } | { before: string };
+/** Hides notifications from the user's list (kept on the server so reminders are not repeated). */
+export const dismissNotifications = (target: ClearTarget<string>) =>
+  request<{ dismissed: number }>('POST', '/api/v1/notifications/dismiss', target);
 export const getNotificationPrefs = () =>
   request<{ email_notifications: boolean; email_available: boolean }>('GET', '/api/v1/notifications/preferences');
 export const setNotificationPrefs = (email_notifications: boolean) =>
@@ -700,6 +705,9 @@ export const rotateWebhookSecret = (id: string) => request<WebhookConfig>('POST'
 export const deleteWebhook = (id: string) => request<void>('DELETE', webhook(id));
 export const testWebhook = (id: string) => request<{ queued: boolean }>('POST', `${webhook(id)}/test`);
 export const listWebhookDeliveries = (id: string) => request<WebhookDelivery[]>('GET', `${webhook(id)}/deliveries`);
+/** Deletes finished deliveries from the log (queued ones stay). Owners only. */
+export const clearWebhookDeliveries = (id: string, target: ClearTarget<number>) =>
+  request<{ deleted: number }>('POST', `${webhook(id)}/deliveries/clear`, target);
 
 // ---- Metrics and reports ----
 

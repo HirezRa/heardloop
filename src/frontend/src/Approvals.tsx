@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, listPosts, postAction, rejectPost, type Me, type Post } from './api';
 import { t } from './i18n';
+import { askText } from './dialogs';
 import { formatDateTime } from './dates';
 import { truncateCodePoints } from './textCut';
 
@@ -94,8 +95,8 @@ export default function Approvals({ me, onOpenPost }: { me: Me; onOpenPost: (pos
                   <button
                     type="button"
                     disabled={busy === p.id}
-                    onClick={() => {
-                      const comment = window.prompt(t.posts.rejectPrompt)?.trim();
+                    onClick={async () => {
+                      const comment = await askText(t.posts.rejectPrompt, { multiline: true, confirmLabel: t.posts.reject });
                       if (comment) void act(p, () => rejectPost(wsId, p.id, comment), t.posts.rejected);
                     }}
                   >

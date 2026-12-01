@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   ApiError,
   createPost,
@@ -28,6 +28,7 @@ import {
   type LinkedInAccount,
   type Me,
   type Post,
+  type PostStatus,
   type PostTemplate,
   type PostVersion,
 } from './api';
@@ -47,6 +48,9 @@ import { formatDateTime } from './dates';
 import { displaySnippet, isImported } from './postText';
 import { confirmDiscard, replaceUrl, sectionUrl, setUnsaved } from './nav';
 import Icon from './Icon';
+import { truncateCodePoints } from './textCut';
+import { askConfirm, askText } from './dialogs';
+import ShowMore, { SHOW_FIRST } from './ShowMore';
 
 const MAX_CHARS = 3000;
 const SEE_MORE_AT = 210; // LinkedIn cuts the feed preview at roughly this many characters
@@ -376,7 +380,7 @@ function HistoryPanel({
               >
                 <span>{formatDateTime(v.created_at, timeZone)}</span>
                 <span className="muted small">{v.author_name}</span>
-                <span className="post-snippet">{v.body.slice(0, 80) || '—'}</span>
+                <span className="post-snippet" dir="auto">{truncateCodePoints(v.body, 80) || '—'}</span>
                 <span className="badges">
                   {v.is_current && <span className="badge">{t.posts.currentVersion}</span>}
                   {v.approved && <span className="badge ok-badge">{t.posts.approvedVersion}</span>}
@@ -565,6 +569,25 @@ export default function Posts({
   const [busy, setBusy] = useState(false);
   // "No posts yet" only after the server answered; before that the list is unknown, not empty.
   const [listState, setListState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<PostStatus | ''>('');
+  // Two tabs: the editor (a new post or the one opened) and the list of posts. Both stay mounted, so a draft
+  // survives switching tabs. The address bar keeps the tab (?post=<id> or ?tab=new, else the list).
+  const [view, setView] = useState<'editor' | 'list'>(() => {
+    const q = new URLSearchParams(window.location.search);
+    return focusPostId || q.get('post') || q.get('tab') === 'new' ? 'editor' : 'list';
+  });
+  const [allPublished, setAllPublished] = useState(false);
+  // shortcut: filters the posts already loaded (the newest 100), move to the API when lists grow past that.
+  const shownItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter(
+      (p) => (!statusFilter || p.status === statusFilter) && (!q || p.body.toLowerCase().includes(q)),
+    );
+  }, [items, search, statusFilter]);
+  // Posts still being worked on are all shown; published ones are history: the newest few, the rest on request.
+  const workingItems = shownItems.filter((p) => p.status !== 'published');
+  const publishedItems = shownItems.filter((p) => p.status === 'published');
 
   const wsId = membership?.workspace_id ?? '';
   const active = useMemo(() => accounts.filter((a) => a.status === 'active'), [accounts]);
@@ -645,33 +668,47 @@ export default function Posts({
 
   // The open post is part of the address (?post=), so a reload or a copied link opens it again.
   useEffect(() => {
-    if (selected) replaceUrl(sectionUrl('posts', { post: selected.id }));
-  }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (view === 'list') replaceUrl(sectionUrl('posts'));
+    else replaceUrl(sectionUrl('posts', selected ? { post: selected.id } : { tab: 'new' }));
+  }, [selected?.id, view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Opened from elsewhere (calendar, campaign, approvals, notifications): show it in the editor tab.
+  useEffect(() => {
+    if (focusPostId) setView('editor');
+  }, [focusPostId]);
 
   if (!membership) return <p className="muted">{t.settings.noWorkspace}</p>;
 
   /** Switch the editor to another post (or a new one) - asks first when there are unsaved edits. */
-  function openInEditor(p: Post) {
-    if (p.id !== selected?.id && !confirmDiscard()) return;
+  async function openInEditor(p: Post) {
+    if (p.id !== selected?.id && !(await confirmDiscard())) return;
     setSelected(p);
     setMsg({});
     revealEditor();
   }
 
-  /** List and editor are stacked on narrow screens: bring the editor into view after picking a post. */
+  /** Switch to the editor tab and move focus to its heading (keyboard and screen-reader users land there). */
   function revealEditor() {
-    if (!window.matchMedia('(max-width: 1000px)').matches) return;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setView('editor');
     requestAnimationFrame(() => {
       const el = editorHeadingRef.current;
       if (!el) return;
-      el.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      el.scrollIntoView({ block: 'start' });
       el.focus({ preventScroll: true });
     });
   }
 
-  function startNew() {
-    if (!confirmDiscard()) return;
+  /** Tabs: arrow keys move between the two (either arrow, so it works the same in right-to-left), Home/End jump. */
+  function onTabKey(e: KeyboardEvent<HTMLButtonElement>) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? 'editor' : e.key === 'End' ? 'list' : view === 'editor' ? 'list' : 'editor';
+    setView(next);
+    document.getElementById(`posts-tab-${next}`)?.focus();
+  }
+
+  async function startNew() {
+    if (!(await confirmDiscard())) return;
     replaceUrl(sectionUrl('posts'));
     setSelected(null);
     setNewCampaignId('');
@@ -747,7 +784,7 @@ export default function Posts({
     }
     if (!draft.account_id) return setMsg({ error: t.posts.chooseAccount });
     if (linkIncomplete) return setMsg({ error: t.linkCard.titleRequired });
-    if (selected && status !== 'draft' && !window.confirm(t.posts.confirmEditResets)) return;
+    if (selected && status !== 'draft' && !(await askConfirm(t.posts.confirmEditResets))) return;
     await run(
       () =>
         selected
@@ -794,103 +831,203 @@ export default function Posts({
   ) : null;
   const unknownOutcome = !!selected?.last_error && /unknown_outcome|timeout/.test(selected.last_error);
 
-  return (
-    <div className="posts-layout">
-      <section className="card posts-list">
-        <div className="list-head">
-          <h2>{t.posts.list}</h2>
-          {canWrite && (
-            <div className="list-head-actions">
-              <button type="button" className="primary" onClick={startNew}>
-                <Icon name="plus" size={16} />
-                {t.posts.new}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  // A successful import opens the imported post in the editor, replacing the current draft.
-                  if (confirmDiscard()) setShowLinkImport(true);
-                }}
-                title={t.linkImport.buttonHint}
-              >
-                {t.linkImport.button}
-              </button>
-            </div>
+  /** One post in the list tab (the same card in both groups). */
+  const postItem = (p: Post) => {
+    const shown = displaySnippet(p.body, isImported(p));
+    return (
+      <li key={p.id}>
+        <button
+          type="button"
+          className={selected?.id === p.id ? 'post-item active' : 'post-item'}
+          aria-current={selected?.id === p.id ? 'true' : undefined}
+          onClick={() => openInEditor(p)}
+        >
+          <span className="post-tags">
+          <span
+            className={`status status-${p.status}`}
+            title={
+              p.status === 'failed' && p.last_error
+                ? publishErrorText(p.last_error).message
+                : undefined
+            }
+          >
+            {t.posts.statuses[p.status]}
+          </span>
+          {audienceCodeOf(p) && (
+            <span className="badge audience" title={t.posts.audience}>
+              <span className="visually-hidden">{t.posts.audience}: </span>
+              {audienceCodeOf(p)}
+            </span>
           )}
+          {p.external_source === 'linkedin_export' && (
+            <span className="badge imported" title={t.posts.importedTitle}>
+              {t.posts.imported}
+            </span>
+          )}
+          {(p.status === 'scheduled' || p.status === 'failed') && p.account_needs_reconnect_reason && (
+            <span
+              className="badge warn"
+              title={t.posts.accountNeedsReconnect(
+                publishErrorReasonLabel(p.account_needs_reconnect_reason),
+              )}
+            >
+              {t.posts.needsReconnectShort}
+            </span>
+          )}
+          </span>
+          {/* The failure reason as text, not only as a hover tooltip (touch and keyboard users). */}
+          {p.status === 'failed' && p.last_error && (
+            <span className="small fail-reason">{publishErrorText(p.last_error).message}</span>
+          )}
+          <span className={shown.placeholder ? 'post-snippet muted' : 'post-snippet'} dir="auto">
+            {truncateCodePoints(shown.text, 90)}
+          </span>
+          <span className="muted small post-when">
+            {p.published_at
+              ? fmt.format(new Date(p.published_at))
+              : p.scheduled_at
+                ? fmt.format(new Date(p.scheduled_at))
+                : fmt.format(new Date(p.updated_at))}
+          </span>
+        </button>
+      </li>
+    );
+  };
+
+  return (
+    <div className="posts-tabs">
+      <div className="tabs-bar">
+        <div className="tabs" role="tablist" aria-label={t.posts.list}>
+          <button
+            type="button"
+            role="tab"
+            id="posts-tab-editor"
+            aria-selected={view === 'editor'}
+            aria-controls="posts-panel-editor"
+            tabIndex={view === 'editor' ? 0 : -1}
+            onClick={() => setView('editor')}
+            onKeyDown={onTabKey}
+          >
+            {selected ? t.posts.edit : t.posts.compose}
+            {dirty && (
+              <span className="tab-dot" aria-hidden="true">
+                {' '}•
+              </span>
+            )}
+            {dirty && <span className="visually-hidden"> ({t.posts.unsavedTab})</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="posts-tab-list"
+            aria-selected={view === 'list'}
+            aria-controls="posts-panel-list"
+            tabIndex={view === 'list' ? 0 : -1}
+            onClick={() => setView('list')}
+            onKeyDown={onTabKey}
+          >
+            {t.posts.list}
+            {listState === 'ready' && <span className="tab-count"> ({items.length})</span>}
+          </button>
+        </div>
+        {canWrite && (
+          <div className="tabs-actions">
+            <button type="button" className="primary" onClick={startNew}>
+              <Icon name="plus" size={16} />
+              {t.posts.new}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                // A successful import opens the imported post in the editor, replacing the current draft.
+                void confirmDiscard().then((ok) => ok && setShowLinkImport(true));
+              }}
+              title={t.linkImport.buttonHint}
+            >
+              {t.linkImport.button}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <section
+        className="card posts-list-tab"
+        role="tabpanel"
+        id="posts-panel-list"
+        aria-labelledby="posts-tab-list"
+        hidden={view !== 'list'}
+      >
+        <div className="list-head">
+          <h2 className="visually-hidden">{t.posts.list}</h2>
         </div>
         {listState === 'loading' && (
           <p className="muted" role="status">
             {t.loading}
           </p>
         )}
+        {items.length > 0 && (
+          <div className="list-filters">
+            <input
+              className="templates-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.posts.search}
+              aria-label={t.posts.search}
+            />
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as PostStatus | '')}
+              aria-label={t.posts.statusFilter}
+            >
+              <option value="">{t.posts.allStatuses}</option>
+              {(Object.keys(t.posts.statuses) as PostStatus[]).map((st) => (
+                <option key={st} value={st}>
+                  {t.posts.statuses[st]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {listState === 'ready' && items.length === 0 && <p className="muted">{t.posts.none}</p>}
-        <ul className="post-items">
-          {items.map((p) => {
-            const shown = displaySnippet(p.body, isImported(p));
-            return (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  className={selected?.id === p.id ? 'post-item active' : 'post-item'}
-                  aria-current={selected?.id === p.id ? 'true' : undefined}
-                  onClick={() => openInEditor(p)}
-                >
-                  <span className="post-tags">
-                  <span
-                    className={`status status-${p.status}`}
-                    title={
-                      p.status === 'failed' && p.last_error
-                        ? publishErrorText(p.last_error).message
-                        : undefined
-                    }
-                  >
-                    {t.posts.statuses[p.status]}
-                  </span>
-                  {audienceCodeOf(p) && (
-                    <span className="badge audience" title={t.posts.audience}>
-                      <span className="visually-hidden">{t.posts.audience}: </span>
-                      {audienceCodeOf(p)}
-                    </span>
-                  )}
-                  {p.external_source === 'linkedin_export' && (
-                    <span className="badge imported" title={t.posts.importedTitle}>
-                      {t.posts.imported}
-                    </span>
-                  )}
-                  {(p.status === 'scheduled' || p.status === 'failed') && p.account_needs_reconnect_reason && (
-                    <span
-                      className="badge warn"
-                      title={t.posts.accountNeedsReconnect(
-                        publishErrorReasonLabel(p.account_needs_reconnect_reason),
-                      )}
-                    >
-                      {t.posts.needsReconnectShort}
-                    </span>
-                  )}
-                  </span>
-                  {/* The failure reason as text, not only as a hover tooltip (touch and keyboard users). */}
-                  {p.status === 'failed' && p.last_error && (
-                    <span className="small fail-reason">{publishErrorText(p.last_error).message}</span>
-                  )}
-                  <span className={shown.placeholder ? 'post-snippet muted' : 'post-snippet'} dir="auto">
-                    {shown.text.slice(0, 90)}
-                    {shown.text.length > 90 ? '…' : ''}
-                  </span>
-                  <span className="muted small post-when">
-                    {p.published_at
-                      ? fmt.format(new Date(p.published_at))
-                      : p.scheduled_at
-                        ? fmt.format(new Date(p.scheduled_at))
-                        : fmt.format(new Date(p.updated_at))}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        {items.length > 0 && shownItems.length === 0 && (
+          <p className="muted" role="status">
+            {t.posts.noMatch}
+          </p>
+        )}
+        {workingItems.length > 0 && (
+          <>
+            <h3 className="list-group-title">
+              {t.posts.inProgress} <span className="muted">({workingItems.length})</span>
+            </h3>
+            <ul className="post-items">{workingItems.map(postItem)}</ul>
+          </>
+        )}
+        {publishedItems.length > 0 && (
+          <>
+            <h3 className="list-group-title">
+              {t.posts.publishedGroup} <span className="muted">({publishedItems.length})</span>
+            </h3>
+            <ul className="post-items" id="published-posts">
+              {(allPublished ? publishedItems : publishedItems.slice(0, SHOW_FIRST)).map(postItem)}
+            </ul>
+            <ShowMore
+              total={publishedItems.length}
+              expanded={allPublished}
+              onToggle={() => setAllPublished((v) => !v)}
+              controls="published-posts"
+            />
+          </>
+        )}
       </section>
 
-      <section className="card posts-editor">
+      <section
+        className="card posts-editor"
+        role="tabpanel"
+        id="posts-panel-editor"
+        aria-labelledby="posts-tab-editor"
+        hidden={view !== 'editor'}
+      >
         <h2 ref={editorHeadingRef} tabIndex={-1} className="editor-title">
           {selected ? t.posts.edit : t.posts.new}
         </h2>
@@ -945,7 +1082,7 @@ export default function Posts({
               disabled={busy}
               onClick={() => {
                 // Picking a template replaces the text typed so far.
-                if (confirmDiscard()) setShowTemplates(true);
+                void confirmDiscard().then((ok) => ok && setShowTemplates(true));
               }}
             >
               {t.posts.fromTemplate}
@@ -1026,8 +1163,9 @@ export default function Posts({
             )}
           </label>
           {importedLive && canWrite && <p className="muted small">{t.posts.importedHint}</p>}
-          <label>
-            {t.posts.text}
+          {/* Not a wrapping <label>: it would label the first toolbar button instead of the text area. */}
+          <div className="field">
+            <label htmlFor="post-body">{t.posts.text}</label>
             {canWrite && textEditable && (
               <EditorToolbar
                 textareaRef={textareaRef}
@@ -1037,6 +1175,7 @@ export default function Posts({
               />
             )}
             <textarea
+              id="post-body"
               ref={textareaRef}
               dir="auto"
               rows={10}
@@ -1050,7 +1189,7 @@ export default function Posts({
                 setPlaceholdersLeft(leftoverPlaceholders(body));
               }}
             />
-          </label>
+          </div>
           <div className="counter-row">
             <span
               className={count > MAX_CHARS ? 'counter over' : count > MAX_CHARS - 200 ? 'counter warn' : 'counter'}
@@ -1164,8 +1303,8 @@ export default function Posts({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  const name = window.prompt(t.posts.saveAsTemplatePrompt)?.trim();
+                onClick={async () => {
+                  const name = await askText(t.posts.saveAsTemplatePrompt);
                   if (!name) return;
                   setBusy(true);
                   setMsg({});
@@ -1191,8 +1330,8 @@ export default function Posts({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => {
-                    const comment = window.prompt(t.posts.rejectPrompt)?.trim();
+                  onClick={async () => {
+                    const comment = await askText(t.posts.rejectPrompt, { multiline: true, confirmLabel: t.posts.reject });
                     if (comment) void run(() => rejectPost(wsId, selected.id, comment), t.posts.rejected);
                   }}
                 >
@@ -1211,8 +1350,8 @@ export default function Posts({
                 <button
                   type="button"
                   disabled={busy || !when}
-                  onClick={() => {
-                    if (unknownOutcome && !window.confirm(t.posts.confirmRetry)) return;
+                  onClick={async () => {
+                    if (unknownOutcome && !(await askConfirm(t.posts.confirmRetry))) return;
                     void run(() => schedulePost(wsId, selected.id, when), t.posts.scheduled);
                   }}
                 >
@@ -1220,11 +1359,10 @@ export default function Posts({
                 </button>
                 <button
                   type="button"
-                  className="danger-btn"
                   disabled={busy}
-                  onClick={() => {
-                    if (unknownOutcome && !window.confirm(t.posts.confirmRetry)) return;
-                    if (window.confirm(t.posts.confirmPublishNow(selected.account_name))) {
+                  onClick={async () => {
+                    if (unknownOutcome && !(await askConfirm(t.posts.confirmRetry))) return;
+                    if (await askConfirm(t.posts.confirmPublishNow(selected.account_name), { confirmLabel: t.posts.publishNow })) {
                       void run(() => postAction(wsId, selected.id, 'publish-now'), t.posts.queued);
                     }
                   }}
@@ -1257,8 +1395,8 @@ export default function Posts({
                 type="button"
                 className="link danger"
                 disabled={busy}
-                onClick={() => {
-                  if (window.confirm(t.posts.confirmDelete)) {
+                onClick={async () => {
+                  if (await askConfirm(t.posts.confirmDelete, { confirmLabel: t.posts.delete, danger: true })) {
                     void run(async () => {
                       await deletePost(wsId, selected.id);
                       replaceUrl(sectionUrl('posts'));
@@ -1324,6 +1462,7 @@ export default function Posts({
             getPost(wsId, postId)
               .then((p) => {
                 setSelected(p);
+                setView('editor');
                 setMsg({
                   ok: created ? t.linkImport.created : t.linkImport.matched,
                   error: planningFailed ? t.linkImport.planningNotSet : undefined,
