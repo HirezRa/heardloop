@@ -19,6 +19,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+. (Join-Path $PSScriptRoot 'update_common.ps1')
 
 function Fail([string]$msg) {
     Write-Error $msg
@@ -83,12 +84,16 @@ function Invoke-RebuildAndUp([string]$sha, [string]$versionPlain, [string]$rollb
     $healthy = $false
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 3
+        # Prefer exit code over stderr: PS 5.1 + Stop can abort on compose warnings.
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
         $ps = docker compose ps --format json 2>$null
+        $plain = docker compose ps 2>$null | Out-String
+        $ErrorActionPreference = $prevEap
         if ($ps -match '"Service"\s*:\s*"api"' -and $ps -match '"Health"\s*:\s*"healthy"') {
             $healthy = $true
             break
         }
-        $plain = docker compose ps 2>$null | Out-String
         if ($plain -match 'api\s+.*\(healthy\)') {
             $healthy = $true
             break
@@ -133,8 +138,9 @@ if ($Tag -notmatch '^v\d+\.\d+\.\d+$') {
 }
 if ($VerifyTag -or $env:HEARDLOOP_VERIFY_TAG -eq '1') {
     # Signed release tags: git checks the signature against the keys you trust (gpg or ssh allowed signers).
-    git verify-tag $Tag *> $null
-    if ($LASTEXITCODE -ne 0) { Fail "Tag $Tag has no valid signature you trust. Nothing was changed." }
+    # verify-tag writes the check to stderr; decide by exit code only (PS 5.1 + Stop).
+    $verifyExit = Invoke-NativePreferExitCode { git verify-tag $Tag *> $null }
+    if ($verifyExit -ne 0) { Fail "Tag $Tag has no valid signature you trust. Nothing was changed." }
     Write-Host "Signature of ${Tag}: OK"
 }
 
@@ -185,17 +191,8 @@ if ($WhatIf) {
     exit 0
 }
 
-# Tracked changes block the update; common local-only files are fine.
-$porcelain = git status --porcelain
-$blocked = @()
-foreach ($line in ($porcelain -split "`n")) {
-    if (-not $line.Trim()) { continue }
-    $path = $line.Substring(3).Trim().Trim('"')
-    if ($path -in @('docker-compose.override.yml', '.env') -or $path -like 'backups/*' -or $path -like 'backups\*') {
-        continue
-    }
-    $blocked += $line
-}
+# Tracked changes block the update; untracked files and common local-only paths are fine.
+$blocked = @(Get-UpdateBlockedDirtyLines)
 if ($blocked.Count -gt 0) {
     Fail "Working tree has tracked changes. Commit or stash them first:`n$($blocked -join "`n")"
 }

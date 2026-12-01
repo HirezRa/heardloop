@@ -10,6 +10,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=update_common.sh
+source "$ROOT/scripts/update_common.sh"
 
 YES=0
 DRY=0
@@ -183,16 +185,7 @@ if [[ "$DRY" -eq 1 ]]; then
   exit 0
 fi
 
-blocked="$(git status --porcelain | while IFS= read -r line; do
-  [[ -z "$line" ]] && continue
-  path="${line:3}"
-  path="${path#\"}"
-  path="${path%\"}"
-  case "$path" in
-    docker-compose.override.yml|.env|backups|backups/*) continue ;;
-    *) printf '%s\n' "$line" ;;
-  esac
-done)"
+blocked="$(update_blocked_dirty_lines || true)"
 if [[ -n "$blocked" ]]; then
   fail "Working tree has tracked changes. Commit or stash them first:
 $blocked"

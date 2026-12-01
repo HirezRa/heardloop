@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Update script: untracked files no longer block an update; only changes to tracked files do.
+- Update script on Windows PowerShell 5.1: warnings that docker or git print on stderr no longer stop the update.
+
 ## [0.14.0] - 2026-12-01
 
 Long screens made shorter and easier to scan, one way to clear lists, and in-app dialogs. From a UX review of
