@@ -92,6 +92,109 @@ def test_cannot_read_or_mark_other_users_notifications(client: TestClient, world
     assert client.post(f"/api/v1/notifications/{nid}/read", headers=_h(client)).status_code == 404
 
 
+def test_dismiss_selected_and_all_only_own(client: TestClient, world: World) -> None:  # noqa: F811
+    acc = asyncio.run(_add_account(world))
+    login(client, "editor@example.com")
+    _submit(client, world, acc)
+    _submit(client, world, acc)
+    client.cookies.clear()
+    login(client, "approver@example.com")
+    items = client.get("/api/v1/notifications").json()["items"]
+    assert len(items) == 2
+    # Ids of someone else's notifications are ignored, not an error.
+    owner_ids = [
+        str(r[0])
+        for r in asyncio.run(
+            _query(
+                select(Notification.id).where(
+                    Notification.user_id == asyncio.run(_user_id("owner@example.com"))
+                )
+            )
+        )
+    ]
+    r = client.post(
+        "/api/v1/notifications/dismiss", json={"ids": [items[0]["id"], *owner_ids]}, headers=_h(client)
+    )
+    assert r.status_code == 200 and r.json() == {"dismissed": 1}
+    page = client.get("/api/v1/notifications").json()
+    assert [n["id"] for n in page["items"]] == [items[1]["id"]] and page["unread"] == 1
+    assert client.post("/api/v1/notifications/dismiss", json={"all": True}, headers=_h(client)).json() == {
+        "dismissed": 1
+    }
+    assert client.get("/api/v1/notifications").json() == {"items": [], "unread": 0}
+    # The owner's copies are untouched, and the rows stay (reminders look for them).
+    client.cookies.clear()
+    _owner_login(client)
+    assert len(client.get("/api/v1/notifications").json()["items"]) == 2
+    assert len(asyncio.run(_query(select(Notification.id)))) == 4
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"all": True, "ids": []},
+        {"ids": []},
+        {"all": False},
+        {"ids": ["x"]},
+        {"all": True, "before": "2026-01-01T00:00:00Z"},
+        {"before": "2026-01-01T00:00:00"},  # no time zone
+    ],
+)
+def test_dismiss_rejects_bad_body(client: TestClient, world: World, body: dict) -> None:  # type: ignore[type-arg]  # noqa: F811
+    login(client, "approver@example.com")
+    assert client.post("/api/v1/notifications/dismiss", json=body, headers=_h(client)).status_code == 422
+
+
+def test_dismiss_before_a_moment(client: TestClient, world: World) -> None:  # noqa: F811
+    acc = asyncio.run(_add_account(world))
+    login(client, "editor@example.com")
+    _submit(client, world, acc)
+    client.cookies.clear()
+    login(client, "approver@example.com")
+    r = client.post(
+        "/api/v1/notifications/dismiss", json={"before": "2000-01-01T00:00:00Z"}, headers=_h(client)
+    )
+    assert r.json() == {"dismissed": 0}
+    r = client.post(
+        "/api/v1/notifications/dismiss", json={"before": "2999-01-01T00:00:00Z"}, headers=_h(client)
+    )
+    assert r.json() == {"dismissed": 1}
+
+
+def test_clear_webhook_deliveries_keeps_queued(client: TestClient, world: World) -> None:  # noqa: F811
+    _owner_login(client)
+    base = f"/api/v1/workspaces/{world.workspace_id}/webhook"
+    assert (
+        client.put(base, json={"url": "https://hooks.example.com/x"}, headers=_h(client)).status_code == 200
+    )
+
+    async def seed() -> None:
+        engine, factory = _factory()
+        async with factory() as s:
+            for st in ("sent", "failed", "pending"):
+                s.add(
+                    WebhookDelivery(
+                        workspace_id=world.workspace_id,
+                        event="webhook.test",
+                        payload={},
+                        status=st,
+                        next_attempt_at=datetime.now(UTC),
+                        created_at=datetime.now(UTC),
+                    )
+                )
+            await s.commit()
+        await engine.dispose()
+
+    asyncio.run(seed())
+    r = client.post(f"{base}/deliveries/clear", json={"all": True}, headers=_h(client))
+    assert r.status_code == 200 and r.json() == {"deleted": 2}
+    assert [d["status"] for d in client.get(f"{base}/deliveries").json()] == ["pending"]
+    client.cookies.clear()
+    login(client, "editor@example.com")
+    assert client.post(f"{base}/deliveries/clear", json={"all": True}, headers=_h(client)).status_code == 403
+
+
 def test_email_preference(client: TestClient, world: World) -> None:  # noqa: F811
     login(client, "editor@example.com")
     assert client.get("/api/v1/notifications/preferences").json()["email_notifications"] is True

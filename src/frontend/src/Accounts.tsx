@@ -9,6 +9,7 @@ import {
   type Me,
 } from './api';
 import { t } from './i18n';
+import { askConfirm } from './dialogs';
 import { formatDate } from './dates';
 import { publishErrorReasonLabel } from './publishErrors';
 import { replaceUrl, sectionUrl } from './nav';
@@ -64,7 +65,7 @@ export default function Accounts({ me }: { me: Me }) {
   }
 
   async function disconnect(acc: LinkedInAccount) {
-    if (!window.confirm(t.accounts.confirmDisconnect(acc.display_name))) return;
+    if (!(await askConfirm(t.accounts.confirmDisconnect(acc.display_name), { danger: true }))) return;
     setMsg({});
     try {
       await disconnectAccount(membership.workspace_id, acc.id);
@@ -150,7 +151,7 @@ export default function Accounts({ me }: { me: Me }) {
                         <span className="badge warn">{t.accounts.needsReconnectBadge}</span>
                       )}
                     </td>
-                    <td dir="ltr">{a.status === 'revoked' ? '-' : fmt.format(new Date(a.expires_at))}</td>
+                    <td><bdi dir="ltr">{a.status === 'revoked' ? '-' : fmt.format(new Date(a.expires_at))}</bdi></td>
                     {isOwner && (
                       <td>
                         {a.status !== 'active' || a.expiring_soon || a.needs_reconnect_reason ? (

@@ -11,6 +11,7 @@ import {
   type AudiencePreset,
 } from './api';
 import { LOCALE, t } from './i18n';
+import { askConfirm } from './dialogs';
 
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]; // 0 = Monday, as the server counts
 
@@ -65,7 +66,7 @@ function AudienceForm({
       <div className="row gap wrap">
         <label>
           {t.audiences.code}
-          <input dir="ltr" value={form.code} maxLength={16} placeholder="IL" onChange={(e) => setForm({ ...form, code: e.target.value })} />
+          <input dir="ltr" autoFocus value={form.code} maxLength={16} placeholder="IL" onChange={(e) => setForm({ ...form, code: e.target.value })} />
         </label>
         <label>
           {t.audiences.name}
@@ -97,7 +98,11 @@ function AudienceForm({
         ))}
       </fieldset>
       <p className="muted small">{t.audiences.codeHint}</p>
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="row gap">
         <button type="submit" className="primary" disabled={busy}>
           {t.audiences.save}
@@ -159,18 +164,22 @@ export default function AudienceSettings({ workspaceId, canEdit }: { workspaceId
                 <th>{t.audiences.name}</th>
                 <th>{t.audiences.timeZone}</th>
                 <th>{t.audiences.weekend}</th>
-                <th />
+                <th>{t.audiences.postsCol}</th>
                 {canEdit && <th aria-label={t.settings.actions} />}
               </tr>
             </thead>
             <tbody>
               {items.map((a) => (
                 <tr key={a.id}>
-                  <td dir="ltr">
-                    <strong>{a.code}</strong>
+                  <td>
+                    <bdi dir="ltr">
+                      <strong>{a.code}</strong>
+                    </bdi>
                   </td>
                   <td>{a.name}</td>
-                  <td dir="ltr">{a.time_zone}</td>
+                  <td>
+                    <bdi dir="ltr">{a.time_zone}</bdi>
+                  </td>
                   <td>{weekendLabel(a.weekend_days)}</td>
                   <td className="muted small">
                     {a.is_default && <span className="chip">{t.audiences.default}</span>} {t.audiences.posts(a.post_count)}
@@ -190,15 +199,12 @@ export default function AudienceSettings({ workspaceId, canEdit }: { workspaceId
                           </button>
                         </>
                       )}
-                      <span className="muted" aria-hidden="true">
-                        {' · '}
-                      </span>
                       <button
                         type="button"
-                        className="link danger"
+                        className="link danger separate"
                         disabled={busy}
-                        onClick={() => {
-                          if (window.confirm(t.audiences.confirmDelete)) void run(() => deleteAudience(workspaceId, a.id), t.audiences.deleted);
+                        onClick={async () => {
+                          if (await askConfirm(t.audiences.confirmDelete, { confirmLabel: t.audiences.delete, danger: true })) void run(() => deleteAudience(workspaceId, a.id), t.audiences.deleted);
                         }}
                       >
                         {t.audiences.delete}
@@ -252,8 +258,16 @@ export default function AudienceSettings({ workspaceId, canEdit }: { workspaceId
         </div>
       )}
       <p className="muted small">{t.audiences.defaultHint}</p>
-      {msg.error && <p className="error">{msg.error}</p>}
-      {msg.ok && <p className="ok">{msg.ok}</p>}
+      {msg.error && (
+        <p className="error" role="alert">
+          {msg.error}
+        </p>
+      )}
+      {msg.ok && (
+        <p className="ok" role="status">
+          {msg.ok}
+        </p>
+      )}
     </section>
   );
 }

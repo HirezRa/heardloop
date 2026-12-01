@@ -19,6 +19,7 @@ import HashtagPicker from './HashtagPicker';
 import LinkCardEditor from './LinkCardEditor';
 import { formatDateTime } from './dates';
 import { t } from './i18n';
+import { askConfirm } from './dialogs';
 import { countCharacters } from './unicodeFormat';
 
 const MAX_CHARS = 3000;
@@ -87,6 +88,8 @@ export default function Templates({ me }: { me: Me }) {
   const [showArchived, setShowArchived] = useState(false);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<PostTemplate | null>(null);
+  // The editor shows only for a picked template or after "New template", not as an empty form on arrival.
+  const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<TemplateInput>(empty());
   const [tagsText, setTagsText] = useState('');
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
@@ -137,6 +140,7 @@ export default function Templates({ me }: { me: Me }) {
 
   function startNew() {
     setSelected(null);
+    setCreating(true);
     setForm(empty());
     setTagsText('');
     setMsg({});
@@ -148,6 +152,7 @@ export default function Templates({ me }: { me: Me }) {
     try {
       const result = await action();
       setSelected(result ?? null);
+      setCreating(false);
       setMsg({ ok });
       load();
     } catch (err) {
@@ -191,26 +196,37 @@ export default function Templates({ me }: { me: Me }) {
             </button>
           )}
         </div>
-        <input
-          className="templates-search"
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t.templates.search}
-          aria-label={t.templates.search}
-        />
-        <label className="check">
-          <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-          {t.templates.showArchived}
-        </label>
-        {filtered.length === 0 && <p className="muted">{t.templates.none}</p>}
+        {(items.length > 0 || showArchived) && (
+          <>
+            <input
+              className="templates-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.templates.search}
+              aria-label={t.templates.search}
+            />
+            <label className="check">
+              <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+              {t.templates.showArchived}
+            </label>
+          </>
+        )}
+        {filtered.length === 0 && (
+          <p className="muted" role="status">
+            {items.length === 0 ? t.templates.none : t.templates.noMatch}
+          </p>
+        )}
         <ul className="post-items">
           {filtered.map((item) => (
             <li key={item.id}>
               <button
                 type="button"
                 className={selected?.id === item.id ? 'post-item active' : 'post-item'}
-                onClick={() => setSelected(item)}
+                onClick={() => {
+                  setSelected(item);
+                  setCreating(false);
+                }}
               >
                 <span className="post-snippet">{item.name}</span>
                 <span className="muted small">
@@ -219,7 +235,11 @@ export default function Templates({ me }: { me: Me }) {
                   {item.archived_at ? ` · ${t.templates.archived}` : ''}
                 </span>
                 {item.tags.length > 0 && (
-                  <span className="muted small">{item.tags.map((tag) => `#${tag}`).join(' ')}</span>
+                  <span className="muted small">
+                    {item.tags.map((tag) => (
+                      <bdi key={tag}>#{tag} </bdi>
+                    ))}
+                  </span>
                 )}
               </button>
             </li>
@@ -227,6 +247,13 @@ export default function Templates({ me }: { me: Me }) {
         </ul>
       </section>
 
+      {!selected && !creating ? (
+        <section className="card post-editor placeholder-card">
+          <p className="muted">{items.length === 0 ? t.templates.none : t.templates.pick}</p>
+          {msg.error && <p className="error" role="alert">{msg.error}</p>}
+          {msg.ok && <p className="ok" role="status">{msg.ok}</p>}
+        </section>
+      ) : (
       <section className="card post-editor">
         <h2>{selected ? t.templates.edit : t.templates.new}</h2>
         <div className="form wide">
@@ -265,8 +292,9 @@ export default function Templates({ me }: { me: Me }) {
               onChange={(e) => setTagsText(e.target.value)}
             />
           </label>
-          <label>
-            {t.posts.text}
+          {/* Not a wrapping <label>: it would label the first toolbar button instead of the text area. */}
+          <div className="field">
+            <label htmlFor="template-body">{t.posts.text}</label>
             {canWrite && !archived && (
               <EditorToolbar
                 textareaRef={textareaRef}
@@ -276,6 +304,7 @@ export default function Templates({ me }: { me: Me }) {
               />
             )}
             <textarea
+              id="template-body"
               ref={textareaRef}
               dir="auto"
               rows={10}
@@ -283,7 +312,7 @@ export default function Templates({ me }: { me: Me }) {
               disabled={!canWrite || busy || archived}
               onChange={(e) => setForm({ ...form, body: e.target.value })}
             />
-          </label>
+          </div>
           <div className="counter-row">
             <span className={count > MAX_CHARS ? 'counter over' : 'counter'} dir="ltr">
               {count} / {MAX_CHARS}
@@ -343,9 +372,9 @@ export default function Templates({ me }: { me: Me }) {
                 className="link danger"
                 disabled={busy}
                 title={selected.use_count > 0 ? t.templates.deleteUsedHint : undefined}
-                onClick={() => {
+                onClick={async () => {
                   if (selected.use_count > 0) return setMsg({ error: t.errors.template_in_use });
-                  if (window.confirm(t.templates.confirmDelete)) {
+                  if (await askConfirm(t.templates.confirmDelete, { confirmLabel: t.templates.delete, danger: true })) {
                     void run(async () => {
                       await deleteTemplate(wsId, selected.id);
                       setSelected(null);
@@ -367,6 +396,7 @@ export default function Templates({ me }: { me: Me }) {
         {msg.error && <p className="error" role="alert">{msg.error}</p>}
         {msg.ok && <p className="ok" role="status">{msg.ok}</p>}
       </section>
+      )}
     </div>
   );
 }

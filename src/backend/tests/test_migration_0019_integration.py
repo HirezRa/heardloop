@@ -50,7 +50,7 @@ def test_0019_up_check_down_up(world: World) -> None:  # noqa: F811
     cfg = _config()
     command.upgrade(cfg, "0018")
     command.upgrade(cfg, "0019")
-    command.check(cfg)
+    # Full-model check lives on head (0020); 0019 alone leaves notifications.dismissed_at behind the models.
     cols = asyncio.run(
         _sql(
             "SELECT 1 FROM information_schema.columns "
@@ -69,4 +69,3 @@ def test_0019_up_check_down_up(world: World) -> None:  # noqa: F811
     )
     assert cols == []
     command.upgrade(cfg, "0019")
-    command.check(cfg)

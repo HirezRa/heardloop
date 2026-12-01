@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import {
   ApiError,
   createCampaign,
@@ -16,8 +16,11 @@ import {
   type PostStatus,
 } from './api';
 import { t } from './i18n';
+import { askConfirm } from './dialogs';
 import { DateInput } from './DateInputs';
-import { formatDay } from './dates';
+import { formatDate, formatDay } from './dates';
+import { replaceUrl, sectionUrl } from './nav';
+import ShowMore, { SHOW_FIRST } from './ShowMore';
 import { truncateCodePoints } from './textCut';
 
 const STATUSES: CampaignStatus[] = ['planned', 'active', 'completed', 'archived'];
@@ -65,6 +68,15 @@ export default function Campaigns({
   const [items, setItems] = useState<Campaign[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [selected, setSelected] = useState<Campaign | null>(null);
+  // The editor shows only for a picked campaign or after "New campaign", not as an empty form on arrival.
+  const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState('');
+  const [allDone, setAllDone] = useState(false);
+  // An open campaign shows either its details (the form) or its posts, not both stacked into one long page.
+  const [detailTab, setDetailTab] = useState<'details' | 'posts'>('posts');
+  const [allPosts, setAllPosts] = useState(false);
+  // ?campaign=<id> from a shared link or a reload; applied once the list arrives.
+  const [wanted, setWanted] = useState(() => new URLSearchParams(window.location.search).get('campaign'));
   const [form, setForm] = useState<CampaignInput>(empty);
   const [tagsText, setTagsText] = useState('');
   const [posts, setPosts] = useState<Post[]>([]);
@@ -77,10 +89,14 @@ export default function Campaigns({
     listCampaigns(wsId, showArchived)
       .then((list) => {
         setItems(list);
-        setSelected((cur) => (cur ? (list.find((c) => c.id === cur.id) ?? null) : cur));
+        setSelected((cur) => {
+          const id = cur?.id ?? wanted;
+          return id ? (list.find((c) => c.id === id) ?? null) : null;
+        });
+        setWanted(null);
       })
       .catch((e) => setMsg({ error: errorText(e) }));
-  }, [wsId, showArchived]);
+  }, [wsId, showArchived]); // `wanted` is only read on the first load
 
   useEffect(load, [load]);
 
@@ -90,6 +106,7 @@ export default function Campaigns({
   }, [wsId]);
 
   useEffect(() => {
+    replaceUrl(sectionUrl('campaigns', selected ? { campaign: selected.id } : {}));
     if (!selected) {
       setPosts([]);
       return;
@@ -99,12 +116,23 @@ export default function Campaigns({
     listPosts(wsId, { campaign_id: selected.id }).then(setPosts).catch(() => setPosts([]));
   }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Open campaigns (planned, active) are all listed; finished ones (completed, archived) are history.
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q
+      ? items.filter((c) => c.name.toLowerCase().includes(q) || c.tags.some((tag) => tag.toLowerCase().includes(q)))
+      : items;
+  }, [items, search]);
+  const openItems = shown.filter((c) => c.status === 'planned' || c.status === 'active');
+  const doneItems = shown.filter((c) => c.status === 'completed' || c.status === 'archived');
+
   if (!membership) return <p className="muted">{t.settings.noWorkspace}</p>;
 
   const fmtDate = (value: string | null) => (value ? formatDay(value) : '');
 
   function startNew() {
     setSelected(null);
+    setCreating(true);
     setForm(empty());
     setTagsText('');
     setMsg({});
@@ -116,6 +144,7 @@ export default function Campaigns({
     try {
       const result = await action();
       setSelected(result ?? null);
+      setCreating(false);
       setMsg({ ok });
       load();
     } catch (err) {
@@ -148,6 +177,50 @@ export default function Campaigns({
   const total = (c: Campaign) => Object.values(c.post_counts).reduce((a, b) => a + (b ?? 0), 0);
   const editable = canWrite;
 
+  /** Arrow keys switch between the two tabs (either arrow, so right-to-left works the same). */
+  function onTabKey(e: KeyboardEvent<HTMLButtonElement>) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? 'posts' : e.key === 'End' ? 'details' : detailTab === 'posts' ? 'details' : 'posts';
+    setDetailTab(next);
+    document.getElementById(`camp-tab-${next}`)?.focus();
+  }
+
+  /** One campaign in the list: colour, name, then status, dates and post count on one line. */
+  const campaignItem = (c: Campaign) => (
+    <li key={c.id}>
+      <button
+        type="button"
+        className={selected?.id === c.id ? 'post-item active' : 'post-item'}
+        aria-current={selected?.id === c.id ? 'true' : undefined}
+        onClick={() => {
+          setSelected(c);
+          setCreating(false);
+          setAllPosts(false);
+          setMsg({});
+        }}
+      >
+        <span className="camp-title">
+          <span className="dot-color" style={{ background: c.color }} aria-hidden="true" />
+          <span dir="auto">{c.name}</span>
+        </span>
+        <span className="muted small">
+          {t.campaigns.statuses[c.status]}
+          {c.start_date && (
+            <>
+              {' · '}
+              <bdi>
+                {fmtDate(c.start_date)}
+                {c.end_date ? ` - ${fmtDate(c.end_date)}` : ''}
+              </bdi>
+            </>
+          )}{' '}
+          · {t.campaigns.postCount(total(c))}
+        </span>
+      </button>
+    </li>
+  );
+
   return (
     <div className="posts-layout">
       <section className="card posts-list">
@@ -159,39 +232,107 @@ export default function Campaigns({
             </button>
           )}
         </div>
-        <label className="check small">
-          <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-          {t.campaigns.showArchived}
-        </label>
+        {(items.length > 0 || showArchived) && (
+          <label className="check small">
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+            {t.campaigns.showArchived}
+          </label>
+        )}
+        {items.length > SHOW_FIRST && (
+          <input
+            className="templates-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t.campaigns.search}
+            aria-label={t.campaigns.search}
+          />
+        )}
         {items.length === 0 && <p className="muted">{t.campaigns.none}</p>}
-        <ul className="post-items">
-          {items.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                className={selected?.id === c.id ? 'post-item active' : 'post-item'}
-                onClick={() => {
-                  setSelected(c);
-                  setMsg({});
-                }}
-              >
-                <span className="camp-title">
-                  <span className="dot-color" style={{ background: c.color }} aria-hidden="true" />
-                  <span dir="auto">{c.name}</span>
-                </span>
-                <span className="muted small">
-                  {t.campaigns.statuses[c.status]}
-                  {c.start_date ? ` · ${fmtDate(c.start_date)}` : ''}
-                  {c.end_date ? ` - ${fmtDate(c.end_date)}` : ''} · {t.campaigns.postCount(total(c))}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        {items.length > 0 && shown.length === 0 && (
+          <p className="muted" role="status">
+            {t.campaigns.noMatch}
+          </p>
+        )}
+        {openItems.length > 0 && (
+          <>
+            <h3 className="list-group-title">
+              {t.campaigns.groupOpen} <span className="muted">({openItems.length})</span>
+            </h3>
+            <ul className="post-items camp-items">{openItems.map(campaignItem)}</ul>
+          </>
+        )}
+        {doneItems.length > 0 && (
+          <>
+            <h3 className="list-group-title">
+              {t.campaigns.groupDone} <span className="muted">({doneItems.length})</span>
+            </h3>
+            <ul className="post-items camp-items" id="done-campaigns">
+              {(allDone ? doneItems : doneItems.slice(0, SHOW_FIRST)).map(campaignItem)}
+            </ul>
+            <ShowMore total={doneItems.length} expanded={allDone} onToggle={() => setAllDone((v) => !v)} controls="done-campaigns" />
+          </>
+        )}
       </section>
 
+      {!selected && !creating ? (
+        <section className="card posts-editor placeholder-card">
+          <p className="muted">{items.length === 0 ? t.campaigns.none : t.campaigns.pick}</p>
+          {msg.error && <p className="error" role="alert">{msg.error}</p>}
+          {msg.ok && <p className="ok" role="status">{msg.ok}</p>}
+        </section>
+      ) : (
       <section className="card posts-editor">
         <h2>{selected ? t.campaigns.edit : t.campaigns.new}</h2>
+        {selected &&
+          selected.end_date &&
+          selected.end_date < new Date().toISOString().slice(0, 10) &&
+          (selected.status === 'planned' || selected.status === 'active') && (
+            <p className="banner" role="status">
+              {t.campaigns.ended(fmtDate(selected.end_date))}{' '}
+              {canWrite && (
+                <button
+                  type="button"
+                  className="link"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(
+                      () => updateCampaign(wsId, selected.id, { ...fromCampaign(selected), status: 'completed' }),
+                      t.campaigns.saved,
+                    )
+                  }
+                >
+                  {t.campaigns.markCompleted}
+                </button>
+              )}
+            </p>
+          )}
+        {selected && (
+          <div className="tabs" role="tablist" aria-label={t.campaigns.edit}>
+            {(['posts', 'details'] as const).map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                id={`camp-tab-${id}`}
+                aria-selected={detailTab === id}
+                aria-controls={`camp-panel-${id}`}
+                tabIndex={detailTab === id ? 0 : -1}
+                onClick={() => setDetailTab(id)}
+                onKeyDown={onTabKey}
+              >
+                {id === 'posts' ? t.campaigns.tabPosts : t.campaigns.tabDetails}
+                {id === 'posts' && <span className="tab-count"> ({total(selected)})</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        <div
+          role={selected ? 'tabpanel' : undefined}
+          id="camp-panel-details"
+          aria-labelledby={selected ? 'camp-tab-details' : undefined}
+          hidden={!!selected && detailTab !== 'details'}
+        >
         <div className="form wide">
           <label>
             {t.campaigns.name}
@@ -306,7 +447,7 @@ export default function Campaigns({
                 type="button"
                 role="radio"
                 aria-checked={form.color === c}
-                aria-label={c}
+                aria-label={t.campaigns.colorNames[c] ?? c}
                 className={form.color === c ? 'swatch active' : 'swatch'}
                 style={{ background: c }}
                 disabled={!editable}
@@ -326,8 +467,8 @@ export default function Campaigns({
                 type="button"
                 className="link danger"
                 disabled={busy}
-                onClick={() => {
-                  if (window.confirm(t.campaigns.confirmDelete)) {
+                onClick={async () => {
+                  if (await askConfirm(t.campaigns.confirmDelete, { confirmLabel: t.campaigns.delete, danger: true })) {
                     void run(async () => {
                       await deleteCampaign(wsId, selected.id);
                       startNew();
@@ -341,9 +482,11 @@ export default function Campaigns({
           </div>
         )}
 
+
+        </div>
+
         {selected && (
-          <>
-            <h3>{t.campaigns.summary}</h3>
+          <div role="tabpanel" id="camp-panel-posts" aria-labelledby="camp-tab-posts" hidden={detailTab !== 'posts'}>
             <div className="summary-chips">
               {(Object.entries(selected.post_counts) as [PostStatus, number][]).map(([st, n]) => (
                 <span key={st} className={`status status-${st}`}>
@@ -352,24 +495,29 @@ export default function Campaigns({
               ))}
               {total(selected) === 0 && <span className="muted small">{t.campaigns.noPosts}</span>}
             </div>
-            <ul className="post-items">
-              {posts.map((p) => (
+            <ul className="camp-posts" id="camp-post-list" hidden={posts.length === 0}>
+              {(allPosts ? posts : posts.slice(0, SHOW_FIRST)).map((p) => (
                 <li key={p.id}>
-                  <button type="button" className="post-item" onClick={() => onOpenPost(p.id)}>
+                  <button type="button" className="camp-post" onClick={() => onOpenPost(p.id)}>
                     <span className={`status status-${p.status}`}>{t.posts.statuses[p.status]}</span>
                     <span className="post-snippet" dir="auto">
                       {truncateCodePoints(p.body, 90)}
                     </span>
+                    {(p.published_at ?? p.scheduled_at) && (
+                      <span className="muted small post-when">{formatDate((p.published_at ?? p.scheduled_at)!)}</span>
+                    )}
                   </button>
                 </li>
               ))}
             </ul>
+            <ShowMore total={posts.length} expanded={allPosts} onToggle={() => setAllPosts((v) => !v)} controls="camp-post-list" />
             <p className="muted small">{t.campaigns.assignHint}</p>
-          </>
+          </div>
         )}
         {msg.error && <p className="error" role="alert">{msg.error}</p>}
         {msg.ok && <p className="ok" role="status">{msg.ok}</p>}
       </section>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { datePlaceholder, dayToText, parseDay, parseTime, timePlaceholder, timeToText } from './dates';
 import { t } from './i18n';
+import Icon from './Icon';
 
 // Native date inputs show the browser's format, not the user's preference, so we show a text field in the
 // chosen format (Settings -> Appearance) and keep the native picker behind a button.
@@ -66,7 +67,7 @@ export function DateInput({
         onBlur={(e) => commit(e.target.value)}
       />
       <button type="button" className="pick" disabled={disabled} aria-label={t.dates.pick} onClick={() => openPicker(native.current)}>
-        📅
+        <Icon name="calendar" size={16} />
       </button>
       <input
         ref={native}

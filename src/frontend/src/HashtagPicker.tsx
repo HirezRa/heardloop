@@ -88,7 +88,7 @@ export default function HashtagPicker({
     return (
       <span key={`${saved ? 's' : 'r'}:${tag}`} className={active ? 'chip active' : 'chip'}>
         <button type="button" disabled={disabled} onClick={() => toggle(tag)} title={active ? t.hashtags.remove : t.hashtags.add}>
-          #{tag}
+          <bdi>#{tag}</bdi>
         </button>
         {saved && !disabled && (
           <button type="button" className="chip-x" aria-label={t.hashtags.forget(tag)} onClick={() => void forget(tag)}>
@@ -119,7 +119,7 @@ export default function HashtagPicker({
           {unsavedInPost.map((x) => (
             <span key={`p:${x}`} className="chip active">
               <button type="button" disabled={disabled} onClick={() => toggle(x)} title={t.hashtags.remove}>
-                #{x}
+                <bdi>#{x}</bdi>
               </button>
               {!disabled && (
                 <button type="button" className="chip-x" title={t.hashtags.saveThis} aria-label={t.hashtags.saveThis} onClick={() => void saveHashtag(workspaceId, x).then(setLib).catch(() => setError(t.errors.generic))}>
