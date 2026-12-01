@@ -10,7 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.14.0] - 2026-12-01
 
 Long screens made shorter and easier to scan, one way to clear lists, and in-app dialogs. From a UX review of
-every screen in a browser.
+every screen in a browser. Also the first published release of the 0.13.0 changes below.
+
+### Security
+
+- Backend: opentelemetry-api 1.45.2 (CVE-2026-126360) (#124).
 
 ### Added
 
@@ -44,6 +48,8 @@ every screen in a browser.
   delete button and the colour swatches have names for screen readers.
 
 ## [0.13.0] - 2026-11-03
+
+Not published as a separate release (its release build failed on a dependency advisory); these changes ship in 0.14.0.
 
 Release readiness: fixes from a pre-launch review of accessibility (WCAG 2.1 AA / IS 5568), privacy, mobile,
 performance, links and security, checked again in a browser (axe-core, every screen at 360/390/768 px).
