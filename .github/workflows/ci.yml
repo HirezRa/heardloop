@@ -122,8 +122,8 @@ jobs:
       - run: npm run build
       - name: Install Chromium for smoke test
         # Pinned runner: on the ubuntu-latest image that moved to Ubuntu 26 this step (apt deps for the
-        # browser) went from seconds to ~13 minutes. The timeout makes a repeat fail fast instead.
-        timeout-minutes: 5
+        # browser) went from seconds to ~13 minutes. Keep enough headroom on slow apt mirrors.
+        timeout-minutes: 15
         run: npx playwright install --with-deps chromium
       - name: Frontend smoke (login form mounts)
         run: npm run smoke
@@ -152,6 +152,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Update decision + dirty-tree unit checks
+        run: bash scripts/test_update_decision.sh
       - name: Installer (first run)
         run: bash scripts/install.sh --yes --skip-docker --no-owner < /dev/null
       - name: Health through the installer web port
@@ -168,24 +170,44 @@ jobs:
           echo "$body" | grep -q '"status"[[:space:]]*:[[:space:]]*"healthy"'
 
   installer-ps1-parse:
-    # Parse-only: Windows PowerShell 5.1 and PowerShell 7 must accept install.ps1.
+    # Parse-only: Windows PowerShell 5.1 and PowerShell 7 must accept install/update scripts.
+    # Also runs update decision + dirty-tree unit checks (no Docker).
     runs-on: windows-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Parse install.ps1 (Windows PowerShell 5.1)
+      - name: Parse install.ps1 and update scripts (Windows PowerShell 5.1)
         shell: powershell
         run: |
-          $errs = $null
-          $null = [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path 'scripts/install.ps1'), [ref]$null, [ref]$errs)
-          if ($errs) { $errs | ForEach-Object { $_.ToString() }; exit 1 }
-          Write-Host 'PARSE_OK 5.1 scripts/install.ps1'
-      - name: Parse install.ps1 (PowerShell 7)
+          $files = @(
+            'scripts/install.ps1',
+            'scripts/update.ps1',
+            'scripts/update_common.ps1',
+            'scripts/test_update_decision.ps1'
+          )
+          foreach ($f in $files) {
+            $errs = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $f), [ref]$null, [ref]$errs)
+            if ($errs) { $errs | ForEach-Object { $_.ToString() }; exit 1 }
+            Write-Host "PARSE_OK 5.1 $f"
+          }
+      - name: Parse install.ps1 and update scripts (PowerShell 7)
         shell: pwsh
         run: |
-          $errs = $null
-          $null = [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path 'scripts/install.ps1'), [ref]$null, [ref]$errs)
-          if ($errs) { $errs | ForEach-Object { $_.ToString() }; exit 1 }
-          Write-Host 'PARSE_OK 7 scripts/install.ps1'
+          $files = @(
+            'scripts/install.ps1',
+            'scripts/update.ps1',
+            'scripts/update_common.ps1',
+            'scripts/test_update_decision.ps1'
+          )
+          foreach ($f in $files) {
+            $errs = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $f), [ref]$null, [ref]$errs)
+            if ($errs) { $errs | ForEach-Object { $_.ToString() }; exit 1 }
+            Write-Host "PARSE_OK 7 $f"
+          }
+      - name: Update decision + dirty-tree unit checks (Windows PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test_update_decision.ps1
