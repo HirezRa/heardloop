@@ -205,6 +205,7 @@ export interface SettingsImportPreview {
   audiences_add: string[];
   audiences_update: string[];
   webhook: 'will_be_set' | 'already_configured' | 'none';
+  webhook_query_removed: boolean;
   appearance: boolean;
 }
 

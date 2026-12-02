@@ -55,6 +55,14 @@ def _slug(name: str) -> str:
     return s[:48] or "workspace"
 
 
+def _export_webhook(url: str, include_text: bool) -> SettingsExportWebhook:
+    """Strip query/fragment so tokens in the URL never leave the machine in the export file."""
+    parsed = urlparse(url)
+    query_removed = bool(parsed.query or parsed.fragment)
+    clean = parsed._replace(query="", fragment="").geturl()
+    return SettingsExportWebhook(url=clean, include_text=include_text, query_removed=query_removed)
+
+
 def _prefs_of(user_prefs: Any) -> UiPrefs:
     try:
         return UiPrefs.model_validate(user_prefs or {})
@@ -117,7 +125,7 @@ async def _build_export(db: Db, access: WorkspaceAccess, ws: Workspace) -> Setti
     )
     webhook: SettingsExportWebhook | None = None
     if ws.webhook_url:
-        webhook = SettingsExportWebhook(url=ws.webhook_url, include_text=ws.webhook_include_text)
+        webhook = _export_webhook(ws.webhook_url, ws.webhook_include_text)
 
     return SettingsExportPayload(
         format="heardloop-settings",
@@ -233,6 +241,7 @@ async def _preview(
         webhook_verdict = "already_configured"
     else:
         webhook_verdict = "will_be_set"
+    webhook_query_removed = bool(payload.webhook and payload.webhook.query_removed)
 
     current_prefs = _prefs_of(access.principal.user.ui_prefs).model_dump()
     appearance_changes = current_prefs != payload.appearance.model_dump()
@@ -245,6 +254,7 @@ async def _preview(
         audiences_add=audiences_add,
         audiences_update=audiences_update,
         webhook=webhook_verdict,  # type: ignore[arg-type]
+        webhook_query_removed=webhook_query_removed,
         appearance=appearance_changes,
     )
 

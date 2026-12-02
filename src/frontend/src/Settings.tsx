@@ -299,6 +299,7 @@ function SettingsTransferCard({
                 : preview.webhook === 'already_configured'
                   ? tr.webhookAlready
                   : tr.webhookNone}
+              {preview.webhook_query_removed ? ` — ${tr.webhookQueryRemoved}` : ''}
             </span>
           </label>
           <label className="row gap">

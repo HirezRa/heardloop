@@ -4,6 +4,7 @@ import re
 import uuid
 from datetime import date, datetime
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
@@ -38,6 +39,26 @@ def _email(value: str) -> str:
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+
+class WebhookIn(Strict):
+    """Outgoing webhook URL. Query strings may carry tokens — export strips them separately."""
+
+    url: str = Field(min_length=1, max_length=2048)
+    include_text: bool = False
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, v: str) -> str:
+        v = v.strip()
+        u = urlparse(v)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise ValueError("url must start with http:// or https:// and include a host")
+        if u.username or u.password:
+            raise ValueError("url must not contain a user name or password; use the signing secret")
+        if any(c.isspace() for c in v):
+            raise ValueError("url must not contain spaces")
+        return v
 
 
 class LoginRequest(Strict):
@@ -1023,21 +1044,13 @@ class SettingsExportAudience(Strict):
 class SettingsExportWebhook(Strict):
     url: str = Field(min_length=1, max_length=2048)
     include_text: bool = False
+    # True when export dropped a query string or fragment (often a token). Import still applies the bare URL.
+    query_removed: bool = False
 
     @field_validator("url")
     @classmethod
     def _check_url(cls, v: str) -> str:
-        from urllib.parse import urlparse
-
-        v = v.strip()
-        u = urlparse(v)
-        if u.scheme not in ("http", "https") or not u.hostname:
-            raise ValueError("url must start with http:// or https:// and include a host")
-        if u.username or u.password:
-            raise ValueError("url must not contain a user name or password; use the signing secret")
-        if any(c.isspace() for c in v):
-            raise ValueError("url must not contain spaces")
-        return v
+        return WebhookIn._check_url(v)
 
 
 class SettingsExportWorkspace(Strict):
@@ -1120,6 +1133,7 @@ class SettingsImportPreviewOut(BaseModel):
     audiences_add: list[str]
     audiences_update: list[str]
     webhook: Literal["will_be_set", "already_configured", "none"]
+    webhook_query_removed: bool = False
     appearance: bool
 
 
