@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -12,7 +13,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from heardloop import backup_bundle as bb
 from tests.test_auth_integration import (  # noqa: F401
@@ -63,20 +65,29 @@ def _owner_headers(http: TestClient) -> dict[str, str]:
 
 def _make_instance_owner(seed: World) -> None:
     """Seeded world has a second workspace owned only by stranger; promote the main owner too."""
-    url = os.environ["TEST_DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
-    eng = create_engine(url)
-    with eng.begin() as conn:
-        owner_id = conn.execute(text("SELECT id FROM users WHERE email = 'owner@example.com'")).scalar_one()
-        exists = conn.execute(
-            text("SELECT 1 FROM memberships WHERE user_id = :u AND workspace_id = :w AND role = 'owner'"),
-            {"u": owner_id, "w": seed.other_workspace_id},
-        ).first()
-        if not exists:
-            conn.execute(
-                text("INSERT INTO memberships (user_id, workspace_id, role) VALUES (:u, :w, 'owner')"),
-                {"u": owner_id, "w": seed.other_workspace_id},
-            )
-    eng.dispose()
+
+    async def _run() -> None:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.begin() as conn:
+            owner_id = (
+                await conn.execute(text("SELECT id FROM users WHERE email = 'owner@example.com'"))
+            ).scalar_one()
+            exists = (
+                await conn.execute(
+                    text(
+                        "SELECT 1 FROM memberships WHERE user_id = :u AND workspace_id = :w AND role = 'owner'"
+                    ),
+                    {"u": owner_id, "w": seed.other_workspace_id},
+                )
+            ).first()
+            if not exists:
+                await conn.execute(
+                    text("INSERT INTO memberships (user_id, workspace_id, role) VALUES (:u, :w, 'owner')"),
+                    {"u": owner_id, "w": seed.other_workspace_id},
+                )
+        await eng.dispose()
+
+    asyncio.run(_run())
 
 
 @pytest.fixture()
@@ -150,20 +161,17 @@ def test_export_manifest_counts_match_db(client: TestClient, world: World, stagi
     assert manifest["counts"]["users"] >= 2
     assert "email" not in files["manifest.json"].decode().lower()
 
-    url = os.environ["TEST_DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
-    eng = create_engine(url)
-    with eng.connect() as conn:
-        ws = int(conn.execute(text("SELECT count(*) FROM workspaces")).scalar_one())
-        users = int(conn.execute(text("SELECT count(*) FROM users")).scalar_one())
-        posts = int(conn.execute(text("SELECT count(*) FROM posts")).scalar_one())
-        media = int(conn.execute(text("SELECT count(*) FROM media_assets")).scalar_one())
-    eng.dispose()
-    assert manifest["counts"] == {
-        "workspaces": ws,
-        "users": users,
-        "posts": posts,
-        "media_files": media,
-    }
+    async def _counts() -> dict[str, int]:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.connect() as conn:
+            ws = int((await conn.execute(text("SELECT count(*) FROM workspaces"))).scalar_one())
+            users = int((await conn.execute(text("SELECT count(*) FROM users"))).scalar_one())
+            posts = int((await conn.execute(text("SELECT count(*) FROM posts"))).scalar_one())
+            media = int((await conn.execute(text("SELECT count(*) FROM media_assets"))).scalar_one())
+        await eng.dispose()
+        return {"workspaces": ws, "users": users, "posts": posts, "media_files": media}
+
+    assert manifest["counts"] == asyncio.run(_counts())
 
 
 def test_non_instance_owner_forbidden(client: TestClient, world: World) -> None:  # noqa: F811
