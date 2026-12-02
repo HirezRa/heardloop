@@ -5,9 +5,14 @@ import {
   ApiError,
   changePassword,
   fetchMe,
+  applySettingsImport,
   getBackupStatus,
   getSettings,
+  previewSettingsImport,
+  settingsExportUrl,
   mfaDisable,
+  type SettingsImportApply,
+  type SettingsImportPreview,
   mfaEnable,
   mfaRegenerateCodes,
   mfaSetup,
@@ -109,6 +114,7 @@ export default function Settings({
         {tab === 'workspace' && (
           <>
             <WorkspaceSection workspaceId={wsId} />
+            {isOwner && <SettingsTransferCard workspaceId={wsId} onImported={onMeChange} />}
             <AudienceSettings workspaceId={wsId} canEdit={isOwner} />
             {isOwner && <BackupCard workspaceId={wsId} />}
           </>
@@ -136,6 +142,197 @@ function Status({ ok, error }: { ok?: string; error?: string }) {
 }
 
 const GUIDE_BACKUPS_URL = 'https://github.com/HirezRa/heardloop/blob/main/docs/GUIDE.md#10-backups-and-restore';
+
+const ALL_APPLY: SettingsImportApply = {
+  workspace: true,
+  templates: true,
+  hashtags: true,
+  audiences: true,
+  webhook: true,
+  appearance: true,
+};
+
+/** Owner only: export/import workspace settings JSON (no secrets). */
+function SettingsTransferCard({
+  workspaceId,
+  onImported,
+}: {
+  workspaceId: string;
+  onImported: (me: Me) => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [payload, setPayload] = useState<Record<string, unknown> | null>(null);
+  const [preview, setPreview] = useState<SettingsImportPreview | null>(null);
+  const [apply, setApply] = useState<SettingsImportApply>(ALL_APPLY);
+  const [secret, setSecret] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
+  const [busy, setBusy] = useState(false);
+
+  function resetPreview() {
+    setPayload(null);
+    setPreview(null);
+    setApply(ALL_APPLY);
+    if (fileRef.current) fileRef.current.value = '';
+  }
+
+  async function onFile(file: File | null) {
+    setMsg({});
+    setSecret(null);
+    if (!file) {
+      resetPreview();
+      return;
+    }
+    setBusy(true);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const prev = await previewSettingsImport(workspaceId, parsed);
+      setPayload(parsed);
+      setPreview(prev);
+      setApply(ALL_APPLY);
+    } catch (err) {
+      resetPreview();
+      setMsg({ error: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doImport() {
+    if (!payload || !preview) return;
+    setBusy(true);
+    setMsg({});
+    try {
+      const res = await applySettingsImport(workspaceId, { ...payload, apply });
+      setSecret(res.webhook_secret);
+      setMsg({ ok: t.settings.transfer.success });
+      resetPreview();
+      const me = await fetchMe();
+      if (me) onImported(me);
+    } catch (err) {
+      setMsg({ error: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tr = t.settings.transfer;
+  return (
+    <section className="card">
+      <h2>{tr.title}</h2>
+      <p className="muted">{tr.hint}</p>
+      <div className="row gap">
+        <a className="link" href={settingsExportUrl(workspaceId)} download>
+          {tr.export}
+        </a>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => fileRef.current?.click()}>
+          {tr.import}
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          hidden
+          onChange={(e) => void onFile(e.target.files?.[0] ?? null)}
+        />
+      </div>
+      {preview && (
+        <div className="stack" style={{ marginTop: '1rem' }}>
+          <h3>{tr.previewTitle}</h3>
+          <label className="row gap">
+            <input
+              type="checkbox"
+              checked={apply.workspace}
+              onChange={(e) => setApply({ ...apply, workspace: e.target.checked })}
+            />
+            <span>
+              {tr.groupWorkspace}
+              {preview.workspace.length
+                ? `: ${preview.workspace
+                    .map((c) => tr.workspaceChange(c.field, String(c.from), String(c.to)))
+                    .join('; ')}`
+                : ''}
+            </span>
+          </label>
+          <label className="row gap">
+            <input
+              type="checkbox"
+              checked={apply.templates}
+              onChange={(e) => setApply({ ...apply, templates: e.target.checked })}
+            />
+            <span>
+              {tr.groupTemplates}: {tr.templatesAdd(preview.templates_add.length)},{' '}
+              {tr.templatesUpdate(preview.templates_update.length)}
+            </span>
+          </label>
+          <label className="row gap">
+            <input
+              type="checkbox"
+              checked={apply.hashtags}
+              onChange={(e) => setApply({ ...apply, hashtags: e.target.checked })}
+            />
+            <span>
+              {tr.groupHashtags}: {tr.hashtagsAdd(preview.hashtags_add.length)}
+            </span>
+          </label>
+          <label className="row gap">
+            <input
+              type="checkbox"
+              checked={apply.audiences}
+              onChange={(e) => setApply({ ...apply, audiences: e.target.checked })}
+            />
+            <span>
+              {tr.groupAudiences}: {tr.audiencesAdd(preview.audiences_add.length)},{' '}
+              {tr.audiencesUpdate(preview.audiences_update.length)}
+            </span>
+          </label>
+          <label className="row gap">
+            <input
+              type="checkbox"
+              checked={apply.webhook}
+              onChange={(e) => setApply({ ...apply, webhook: e.target.checked })}
+            />
+            <span>
+              {tr.groupWebhook}:{' '}
+              {preview.webhook === 'will_be_set'
+                ? tr.webhookWillSet
+                : preview.webhook === 'already_configured'
+                  ? tr.webhookAlready
+                  : tr.webhookNone}
+            </span>
+          </label>
+          <label className="row gap">
+            <input
+              type="checkbox"
+              checked={apply.appearance}
+              onChange={(e) => setApply({ ...apply, appearance: e.target.checked })}
+            />
+            <span>
+              {tr.groupAppearance}: {preview.appearance ? tr.appearanceYes : tr.appearanceNo}
+            </span>
+          </label>
+          <div className="row gap">
+            <button type="button" className="button" disabled={busy} onClick={() => void doImport()}>
+              {tr.apply}
+            </button>
+            <button type="button" className="button secondary" disabled={busy} onClick={resetPreview}>
+              {tr.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+      {secret && (
+        <p>
+          <strong>{t.webhook.secretOnce}</strong>
+          <pre dir="ltr" className="secret">
+            {secret}
+          </pre>
+        </p>
+      )}
+      <Status {...msg} />
+    </section>
+  );
+}
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

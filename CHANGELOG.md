@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Settings: owners can export and import workspace settings (templates, hashtags, audiences, appearance and
+  webhook URL) as a JSON file. Merge only; secrets are never exported.
+
 ## [0.14.1] - 2026-12-02
 
 ### Fixed

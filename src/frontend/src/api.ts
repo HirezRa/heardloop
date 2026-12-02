@@ -185,6 +185,69 @@ export interface BackupStatus {
 
 export const getBackupStatus = (id: string) => request<BackupStatus>('GET', `${ws(id)}/settings/backup`);
 
+/** Owner only. Downloadable JSON of workspace settings (no secrets). */
+export const settingsExportUrl = (id: string) => `${ws(id)}/settings/export`;
+
+export interface SettingsImportApply {
+  workspace: boolean;
+  templates: boolean;
+  hashtags: boolean;
+  audiences: boolean;
+  webhook: boolean;
+  appearance: boolean;
+}
+
+export interface SettingsImportPreview {
+  workspace: { field: string; from: unknown; to: unknown }[];
+  templates_add: string[];
+  templates_update: string[];
+  hashtags_add: string[];
+  audiences_add: string[];
+  audiences_update: string[];
+  webhook: 'will_be_set' | 'already_configured' | 'none';
+  appearance: boolean;
+}
+
+export interface SettingsImportResult {
+  applied: SettingsImportApply;
+  webhook_secret: string | null;
+}
+
+async function postSettingsImport<T>(
+  id: string,
+  path: 'import/preview' | 'import',
+  payload: unknown,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'heardloop',
+  };
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  const res = await fetch(`${ws(id)}/settings/${path}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    let detail = 'error';
+    try {
+      const body = (await res.json()) as { detail?: unknown };
+      detail = typeof body.detail === 'string' ? body.detail : 'error';
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return (await res.json()) as T;
+}
+
+export const previewSettingsImport = (id: string, payload: unknown) =>
+  postSettingsImport<SettingsImportPreview>(id, 'import/preview', payload);
+
+export const applySettingsImport = (id: string, payload: unknown) =>
+  postSettingsImport<SettingsImportResult>(id, 'import', payload);
+
 export const listMembers = (id: string) => request<Member[]>('GET', `${ws(id)}/members`);
 export const addMember = (
   id: string,

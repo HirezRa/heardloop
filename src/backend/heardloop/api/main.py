@@ -22,6 +22,7 @@ from heardloop.api import (
     routes_notifications,
     routes_posts,
     routes_settings,
+    routes_settings_transfer,
     routes_templates,
     routes_version,
     routes_workspaces,
@@ -136,6 +137,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_mfa.router)
     app.include_router(routes_workspaces.router)
     app.include_router(routes_settings.router)
+    app.include_router(routes_settings_transfer.router)
     app.include_router(routes_linkedin.router)
     app.include_router(routes_posts.router)
     app.include_router(routes_templates.router)
