@@ -30,20 +30,27 @@ BUNDLE_PASSWORD = "backup-pass-12"  # noqa: S105
 
 
 def _pg_dump_ok() -> bool:
-    exe = shutil.which("pg_dump")
-    if not exe:
-        return False
-    try:
-        out = subprocess.run(  # noqa: S603
-            [exe, "--version"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return " 17." in (out.stdout or "") or "(PostgreSQL) 17" in (out.stdout or "")
+    candidates = [Path("/usr/lib/postgresql/17/bin/pg_dump")]
+    which = shutil.which("pg_dump")
+    if which:
+        candidates.append(Path(which))
+    for candidate in candidates:
+        if not candidate.is_file():
+            continue
+        try:
+            out = subprocess.run(  # noqa: S603
+                [str(candidate), "--version"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        text_out = out.stdout or ""
+        if " 17." in text_out or "(PostgreSQL) 17" in text_out:
+            return True
+    return False
 
 
 pytestmark_pg = pytest.mark.skipif(not _pg_dump_ok(), reason="postgresql-client-17 (pg_dump) not available")

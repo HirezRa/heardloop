@@ -197,8 +197,8 @@ trig_staging="$(new_dir trig_staging)"
 docker run -d --name hl-smoke-trig --network "$NET" "${hardening[@]}" "${env_flags[@]}" -e BACKUP_HOUR_UTC=03 \
   -v "$trig_backups:/backups" -v "$media:/data/media:ro" -v "$trig_staging:/data/staging" "$IMG" >/dev/null
 sleep 2
-# Drop the trigger the API would write; the scheduler wakes every 30s.
-touch "$trig_staging/run-backup-now"
+# Drop the trigger the API would write (empty or "1"); the scheduler wakes every 30s.
+printf '1\n' >"$trig_staging/run-backup-now"
 chmod 666 "$trig_staging/run-backup-now" || true
 # Wait up to ~90s for the backup to finish.
 ok=0
@@ -211,7 +211,10 @@ for _ in 1 2 3 4 5 6; do
 done
 docker logs hl-smoke-trig 2>&1 | grep -q '"event":"backup.trigger_received"' || fail "trigger was not noticed"
 [ "$ok" = "1" ] || fail "trigger did not produce an ok latest.json"
-[ ! -f "$trig_staging/run-backup-now" ] || fail "trigger file was not removed"
+# Sticky staging: the trigger is marked consumed (not necessarily unlinked).
+if [ -f "$trig_staging/run-backup-now" ] && grep -q '^1' "$trig_staging/run-backup-now"; then
+  fail "trigger is still pending"
+fi
 docker stop -t 5 hl-smoke-trig >/dev/null
 docker rm hl-smoke-trig >/dev/null
 

@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     backup_manifest_path: str = Field(default="/backups/latest.json", alias="BACKUP_MANIFEST_PATH")
     # Encrypted download bundles and the "run backup now" trigger file (shared with the backup service).
     backup_staging_dir: str = Field(default="/data/staging", alias="BACKUP_STAGING_DIR")
+    # Absolute directory of the PostgreSQL 17 client tools (pg_dump / pg_restore). Avoids the
+    # distro ``pg_wrapper`` on PATH, which may point at a different major version.
+    pg_bin_dir: str = Field(default="/usr/lib/postgresql/17/bin", alias="PG_BIN_DIR")
 
     # Optional check for a newer GitHub release (worker every 12 h). Host is fixed to api.github.com.
     update_check: bool = Field(default=True, alias="UPDATE_CHECK")

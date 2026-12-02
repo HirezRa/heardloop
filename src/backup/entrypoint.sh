@@ -91,12 +91,16 @@ while [ "$stop" -eq 0 ]; do
   child=""
   [ "$stop" -eq 0 ] || break
 
+  # Staging is 1777 (sticky): this process (uid 70) cannot unlink a file the API created.
+  # A pending trigger is empty (smoke) or starts with "1"; mark it consumed by overwriting.
   if [ -f "$TRIGGER_FILE" ]; then
-    rm -f "$TRIGGER_FILE" || true
-    jlog "backup.trigger_received"
-    run_backup_once
-    # Keep the nightly schedule; do not shift next_due.
-    continue
+    if [ ! -s "$TRIGGER_FILE" ] || grep -q '^1' "$TRIGGER_FILE" 2>/dev/null; then
+      printf 'done\n' > "$TRIGGER_FILE" 2>/dev/null || rm -f "$TRIGGER_FILE" || true
+      jlog "backup.trigger_received"
+      run_backup_once
+      # Keep the nightly schedule; do not shift next_due.
+      continue
+    fi
   fi
 
   now=$(date -u +%s)

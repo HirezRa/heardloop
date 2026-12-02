@@ -1,8 +1,9 @@
 """Build a streamed encrypted full-backup file into the staging directory.
 
-``pg_dump`` stdout is hashed on a first pass (discarded), then streamed again into the
-encrypted tar. Media files are read one at a time. Nothing unencrypted is written to the
-staging volume; only the final ``.hlbackup`` (mode 0600) lands there.
+Flow: one ``pg_dump`` pass is hashed while writing an encrypted sidecar on staging; then the
+final ``.hlbackup`` is assembled (manifest, decrypted dump stream, media files, token key) and
+encrypted. Nothing unencrypted is written to durable disk; only the final bundle (mode 0600)
+and the short-lived encrypted sidecar remain on staging.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from heardloop import backup_bundle as bb
-from heardloop.config import Settings
+from heardloop.config import Settings, get_settings
 from heardloop.models import MediaAsset, Membership, Post, User, Workspace, WorkspaceRole
 from heardloop.version import app_version
 
@@ -36,8 +37,23 @@ log = logging.getLogger("heardloop.backup_export")
 
 TRIGGER_NAME = "run-backup-now"
 EXPORT_TTL_SECONDS = 3600
-_PG_DUMP = ("pg_dump", "--format=custom", "--compress=6", "--no-owner", "--no-privileges")
+_PG_DUMP_ARGS = ("--format=custom", "--compress=6", "--no-owner", "--no-privileges")
 _VERSION_RE = re.compile(r"(\d+)\.")
+
+
+def pg_tool(name: str, *, settings: Settings | None = None) -> str:
+    """Resolve ``pg_dump`` / ``pg_restore`` without trusting a distro ``pg_wrapper`` on PATH.
+
+    Prefers ``PG_BIN_DIR/<name>`` when that file exists; otherwise ``shutil.which(name)``.
+    """
+    cfg = settings or get_settings()
+    candidate = Path(cfg.pg_bin_dir) / name
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return str(candidate)
+    found = shutil.which(name)
+    if found:
+        return found
+    raise RuntimeError(f"{name} is not available (checked {candidate} and PATH)")
 
 
 @dataclass
@@ -78,10 +94,11 @@ def libpq_url(database_url: str) -> str:
     return raw.replace("postgres+asyncpg://", "postgresql://", 1)
 
 
-def pg_dump_version() -> str:
+def pg_dump_version(*, settings: Settings | None = None) -> str:
+    exe = pg_tool("pg_dump", settings=settings)
     try:
-        out = subprocess.run(
-            ["pg_dump", "--version"],  # noqa: S607
+        out = subprocess.run(  # noqa: S603
+            [exe, "--version"],
             check=True,
             capture_output=True,
             text=True,
@@ -156,14 +173,17 @@ def _pg_env(dsn: str) -> dict[str, str]:
     return env
 
 
-def _dump_to_encrypted_part(dsn: str, part: Path) -> tuple[str, int, str]:
+def _dump_to_encrypted_part(
+    dsn: str, part: Path, *, settings: Settings | None = None
+) -> tuple[str, int, str]:
     """Stream ``pg_dump`` through SHA-256 into an encrypted sidecar (never plaintext on disk).
 
     Returns ``(sha256_hex, plaintext_bytes, part_password)``. The password stays in memory only.
     """
     env = _pg_env(dsn)
+    exe = pg_tool("pg_dump", settings=settings)
     proc = subprocess.Popen(  # noqa: S603
-        [*_PG_DUMP, f"--dbname={dsn}"],
+        [exe, *_PG_DUMP_ARGS, f"--dbname={dsn}"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
@@ -241,7 +261,7 @@ def build_export_file(
     media_root = settings.media_root
     media_bytes = bb.media_total_bytes(media_root)
     created_at = datetime.now(UTC)
-    dump_ver = pg_dump_version()
+    dump_ver = pg_dump_version(settings=settings)
     tmp = dest.with_suffix(dest.suffix + ".partial")
     part = dest.with_suffix(dest.suffix + ".dbpart")
     for path in (tmp, part, dest):
@@ -256,7 +276,7 @@ def build_export_file(
             on_bytes(reported)
 
     try:
-        db_sha256, db_bytes, part_password = _dump_to_encrypted_part(dsn, part)
+        db_sha256, db_bytes, part_password = _dump_to_encrypted_part(dsn, part, settings=settings)
         manifest = bb.build_manifest(
             app_version=app_version(),
             alembic_revision=alembic,
@@ -336,14 +356,18 @@ def sweep_expired(registry: ExportRegistry, settings: Settings, now: datetime | 
 
 
 def write_run_now_trigger(settings: Settings) -> None:
+    """Write a pending trigger (``1``). Staging is mode 1777 (sticky), so the backup service
+    cannot unlink another uid's file; it marks the trigger consumed by overwriting (mode 0666).
+    """
     path = trigger_path(settings)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Mode 0666: the backup service (uid 70) must be able to unlink this trigger; the staging
-    # directory is world-writable for the same reason (encrypted bundles stay mode 0600).
-    try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
-    except FileExistsError:
-        return
+    if path.is_file():
+        try:
+            if path.read_text(encoding="ascii").strip() == "1":
+                return  # already pending
+        except OSError:
+            pass
+    fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o666)
     try:
         os.write(fd, b"1\n")
     finally:
