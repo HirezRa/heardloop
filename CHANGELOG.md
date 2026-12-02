@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   webhook URL) as a JSON file. Merge only; secrets are never exported.
 - Settings: instance owners can download an encrypted full backup (`.hlbackup`) and start a nightly-style backup
   from the UI (Back up now), without the terminal.
+- Settings: instance owners can restore the whole installation from a `.hlbackup` file in the UI. The file is
+  uploaded, fully verified (password, checksums, `pg_restore --list`, newer-version check), and applied after the
+  account password, a two-step code and a typed confirmation. The app pauses (503 `maintenance`) while a safety
+  copy is saved and the database and media are replaced; a failure puts the safety copy back. A backup from an
+  installation with another `HEARDLOOP_TOKEN_KEY` is converted to this installation's key; recovery codes are
+  deleted and their owners are notified (`security.recovery_codes_reset`). New setting `BACKUP_UPLOAD_MAX_MB`
+  (default 4096). `scripts/restore` now also clears a leftover maintenance flag.
 
 ## [0.14.1] - 2026-12-02
 

@@ -48,6 +48,10 @@ class BundleError(Exception):
     """Raised for any malformed, truncated, reordered or wrongly decrypted bundle."""
 
 
+class WrongPasswordError(BundleError):
+    """The very first chunk failed to authenticate: wrong password (or a tampered header)."""
+
+
 @dataclass(frozen=True, slots=True)
 class BundleHeader:
     format: int
@@ -296,6 +300,8 @@ class DecryptingReader:
             plain = self._try_decrypt(sealed, last=True)
             last = True
             if plain is None:
+                if self._counter == 0:
+                    raise WrongPasswordError("decryption failed")
                 raise BundleError("decryption failed")
         if len(plain) > self._chunk:
             raise BundleError("chunk too large")

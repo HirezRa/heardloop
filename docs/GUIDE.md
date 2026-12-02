@@ -350,6 +350,34 @@ docker compose start api worker
 Without `CONFIRM_RESTORE=yes` the restore refuses to run. It warns if other programs are still connected to the
 database: stop `api` and `worker` first.
 
+**Restore from the app** (Settings → Workspace → Backup and restore, only for a user who owns every workspace and
+has two-step verification on). This works with a `.hlbackup` file made by **Create backup file** on the same
+card (or on another installation), not with the nightly sets above.
+
+1. Choose the file and upload it. It is stored on the server only while you restore (an unused upload is removed after two hours).
+2. Enter the file's password and press **Check file**. The whole file is read and verified; nothing is changed.
+   You see when it was made, the Heardloop version and how many workspaces, people, posts and images it holds.
+   A file made by a **newer** Heardloop version is refused: update first. A file from an older version is upgraded
+   to this version's database format as part of the restore.
+3. Press **Restore…**, enter your account password and a two-step code, and type the confirmation word. The app
+   pauses (everyone gets "maintenance" for a few minutes), a safety copy of the current data is saved, then the
+   database and the media are replaced. Everyone is signed out at the end; sign in with an account from the file.
+   If any step fails after the data was touched, the safety copy is put back and the card says so.
+
+If the file was made on an installation with a **different `HEARDLOOP_TOKEN_KEY`**, the saved LinkedIn tokens,
+webhook secrets and two-step secrets are converted to this installation's key. Recovery codes cannot be
+converted: they are deleted, and every person with two-step verification gets a notification (kind
+`security.recovery_codes_reset`) and needs to create new ones. Nothing in the file is readable without its
+password, and the key travels inside the encrypted file.
+
+The upload limit is `BACKUP_UPLOAD_MAX_MB` (default 4096) in `.env`; the web container reads it when it starts
+(`docker compose up -d` after changing it). There must be free disk space for the file, for a safety copy and for
+the unpacked images.
+
+*If the server dies in the middle of an in-app restore*, it stays paused (every request answers 503
+`maintenance`) so that nobody works on a half-restored database. There is no button for this case: run
+`scripts/restore.ps1 | .sh` with a nightly set (above). The script removes the pause flag when it finishes.
+
 **Copy backups off the machine.** A backup on the same disk does not survive a dead disk or a stolen laptop. The
 files in `BACKUP_DIR` are self-contained: point any folder sync, cloud drive or external-disk copy at that folder
 (or copy the newest set by hand). With a passphrase set, the copies are safe to store in a cloud drive.

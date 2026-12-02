@@ -51,6 +51,8 @@ x-backend: &backend
     # Read-only view of the newest backup manifest (written by the backup service); empty = no status.
     BACKUP_MANIFEST_PATH: /backups/latest.json
     BACKUP_STAGING_DIR: /data/staging
+    # Largest .hlbackup file the restore upload accepts (nginx in the web service uses the same value).
+    BACKUP_UPLOAD_MAX_MB: "${BACKUP_UPLOAD_MAX_MB:-4096}"
     UPDATE_CHECK: "${UPDATE_CHECK:-true}"
     UPDATE_CHECK_REPO: "${UPDATE_CHECK_REPO:-HirezRa/heardloop}"
     UPDATE_CHECK_TOKEN: "${UPDATE_CHECK_TOKEN:-}"
@@ -168,6 +170,7 @@ services:
     volumes:
       - media:/data/media
       - ${BACKUP_DIR:-./backups}:/backups:ro
+      - staging:/data/staging # only to remove a leftover maintenance flag of an interrupted in-app restore
     read_only: true
     tmpfs:
       - /tmp
@@ -187,10 +190,13 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8380:8080"
+    environment:
+      BACKUP_UPLOAD_MAX_MB: "${BACKUP_UPLOAD_MAX_MB:-4096}"
     read_only: true
     tmpfs:
       - /tmp  # pid file and request buffers of nginx-unprivileged
       - /var/cache/nginx
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755  # the entrypoint renders nginx.conf (with the upload limit) here
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

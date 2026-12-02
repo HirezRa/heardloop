@@ -101,4 +101,12 @@ umask 022 # the application reads these files as another user
 media_stream | tar -xzf - -C "$MEDIA_ROOT" || die "media extraction failed after the database was restored; re-run the restore"
 files="$(find "$MEDIA_ROOT" -type f | wc -l | tr -d ' ')"
 say "media restored ($files files)"
+
+# 5. An interrupted in-app restore leaves a MAINTENANCE flag on the staging volume (the API then answers 503
+# and the worker idles). A restored set replaces that state, so remove the flag when the volume is mounted.
+STAGING_ROOT="${BACKUP_STAGING_DIR:-/data/staging}"
+if [ -f "$STAGING_ROOT/MAINTENANCE" ]; then
+  rm -f "$STAGING_ROOT/MAINTENANCE" "$STAGING_ROOT"/restore-*.json 2>/dev/null || say "WARNING: could not remove the maintenance flag"
+  say "maintenance flag removed"
+fi
 say "done: $SET restored. Start api and worker again."

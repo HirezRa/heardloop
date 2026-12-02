@@ -124,6 +124,11 @@ _SECURITY_EMAILS = {
         "New recovery codes were created",
         "New recovery codes were created; the old ones no longer work.",
     ),
+    "security.recovery_codes_reset": (
+        "Your recovery codes were cancelled",
+        "Heardloop was restored from a backup made with another encryption key, so your recovery codes were"
+        " cancelled. Create new ones in Settings -> Sign-in & security.",
+    ),
     "security.sessions_revoked": (
         "Devices were signed out",
         "Other devices were signed out of your account.",
