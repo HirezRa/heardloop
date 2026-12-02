@@ -52,7 +52,7 @@ _SLUG = re.compile(r"[^a-z0-9]+")
 
 def _slug(name: str) -> str:
     s = _SLUG.sub("-", name.casefold()).strip("-")
-    return (s[:48] or "workspace")
+    return s[:48] or "workspace"
 
 
 def _prefs_of(user_prefs: Any) -> UiPrefs:
@@ -496,9 +496,7 @@ async def import_settings(access: ManageSettings, request: Request, db: Db) -> S
     if apply.webhook and payload.webhook is not None and not ws.webhook_url:
         protector: TokenProtector = request.app.state.token_protector
         webhook_secret = secrets.token_urlsafe(32)
-        ws.webhook_secret_encrypted = protector.protect(
-            webhook_secret, webhook_secret_context(ws.id)
-        )
+        ws.webhook_secret_encrypted = protector.protect(webhook_secret, webhook_secret_context(ws.id))
         ws.webhook_url = payload.webhook.url
         ws.webhook_include_text = payload.webhook.include_text
         _record(

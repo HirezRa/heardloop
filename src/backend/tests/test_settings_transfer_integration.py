@@ -36,9 +36,7 @@ def test_export_import_round_trip_into_second_workspace(client: TestClient, worl
         ).status_code
         == 201
     )
-    tag_res = client.post(
-        f"/api/v1/workspaces/{ws}/posts/hashtags", json={"tag": "Heardloop"}, headers=h
-    )
+    tag_res = client.post(f"/api/v1/workspaces/{ws}/posts/hashtags", json={"tag": "Heardloop"}, headers=h)
     assert tag_res.status_code == 201
     assert (
         client.post(
