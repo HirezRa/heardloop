@@ -3,7 +3,7 @@
 import re
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
@@ -955,3 +955,174 @@ class SaveAsTemplateRequest(Strict):
     def _check_tags(cls, v: list[str]) -> list[str]:
         cleaned = _clean_tags(v)
         return cleaned or []
+
+
+# ---- workspace settings export / import (no DB ids, no secrets) ----
+
+
+class SettingsExportTemplate(Strict):
+    name: str = Field(min_length=1, max_length=80)
+    body: str = Field(default="", max_length=POST_MAX_CHARS)
+    link: LinkCard | None = None
+    tags: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str) -> str:
+        if not _reject_controls(v).strip():
+            raise ValueError("name must not be empty")
+        return v.strip()
+
+    @field_validator("body")
+    @classmethod
+    def _check_body(cls, v: str) -> str:
+        return _template_body(v)
+
+    @field_validator("tags")
+    @classmethod
+    def _check_tags(cls, v: list[str]) -> list[str]:
+        return _clean_tags(v) or []
+
+
+class SettingsExportAudience(Strict):
+    name: str = Field(min_length=1, max_length=80)
+    code: str = Field(min_length=1, max_length=16)
+    time_zone: str = Field(min_length=1, max_length=64)
+    weekend_days: list[int] = Field(default_factory=lambda: [5, 6], max_length=7)
+    is_default: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str) -> str:
+        v = _reject_controls(v).strip()
+        if not v:
+            raise ValueError("name must not be empty")
+        return v
+
+    @field_validator("code")
+    @classmethod
+    def _check_code(cls, v: str) -> str:
+        v = v.strip().upper()
+        if not _AUDIENCE_CODE.match(v):
+            raise ValueError("code: letters, digits, '_' or '-', up to 16 characters")
+        return v
+
+    @field_validator("time_zone")
+    @classmethod
+    def _check_tz(cls, v: str) -> str:
+        if v not in _time_zones():
+            raise ValueError("unknown time zone")
+        return v
+
+    @field_validator("weekend_days")
+    @classmethod
+    def _check_days(cls, v: list[int]) -> list[int]:
+        return _check_weekend(v) or []
+
+
+class SettingsExportWebhook(Strict):
+    url: str = Field(min_length=1, max_length=2048)
+    include_text: bool = False
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, v: str) -> str:
+        from urllib.parse import urlparse
+
+        v = v.strip()
+        u = urlparse(v)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise ValueError("url must start with http:// or https:// and include a host")
+        if u.username or u.password:
+            raise ValueError("url must not contain a user name or password; use the signing secret")
+        if any(c.isspace() for c in v):
+            raise ValueError("url must not contain spaces")
+        return v
+
+
+class SettingsExportWorkspace(Strict):
+    name: str = Field(min_length=1, max_length=200)
+    timezone: str = Field(min_length=1, max_length=64)
+    require_approval: bool
+    weekly_digest: bool
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str) -> str:
+        v = _reject_controls(v).strip()
+        if not v:
+            raise ValueError("name must not be empty")
+        return v
+
+    @field_validator("timezone")
+    @classmethod
+    def _check_tz(cls, v: str) -> str:
+        if v not in _time_zones():
+            raise ValueError("unknown time zone")
+        return v
+
+
+class SettingsExportPayload(Strict):
+    """Portable workspace settings. No secrets, tokens, members, posts or database ids."""
+
+    format: Literal["heardloop-settings"]
+    version: Literal[1]
+    app_version: str = Field(min_length=1, max_length=32)
+    exported_at: datetime
+    workspace: SettingsExportWorkspace
+    templates: list[SettingsExportTemplate] = Field(default_factory=list, max_length=500)
+    hashtags: list[str] = Field(default_factory=list, max_length=200)
+    audiences: list[SettingsExportAudience] = Field(default_factory=list, max_length=20)
+    webhook: SettingsExportWebhook | None = None
+    appearance: UiPrefs
+
+    @field_validator("hashtags")
+    @classmethod
+    def _check_hashtags(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        seen: set[str] = set()
+        for raw in v:
+            tag = HashtagIn(tag=raw).tag
+            key = tag.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(tag)
+        return out
+
+
+class SettingsImportApply(Strict):
+    workspace: bool = True
+    templates: bool = True
+    hashtags: bool = True
+    audiences: bool = True
+    webhook: bool = True
+    appearance: bool = True
+
+
+class SettingsImportRequest(SettingsExportPayload):
+    apply: SettingsImportApply
+
+
+class SettingsImportFieldChange(BaseModel):
+    field: str
+    from_value: Any = Field(validation_alias="from", serialization_alias="from")
+    to_value: Any = Field(validation_alias="to", serialization_alias="to")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class SettingsImportPreviewOut(BaseModel):
+    workspace: list[SettingsImportFieldChange]
+    templates_add: list[str]
+    templates_update: list[str]
+    hashtags_add: list[str]
+    audiences_add: list[str]
+    audiences_update: list[str]
+    webhook: Literal["will_be_set", "already_configured", "none"]
+    appearance: bool
+
+
+class SettingsImportOut(BaseModel):
+    applied: SettingsImportApply
+    webhook_secret: str | None = None  # shown once when a webhook was newly configured
