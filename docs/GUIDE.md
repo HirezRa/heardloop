@@ -260,137 +260,74 @@ is signed; see [WEBHOOKS.md](WEBHOOKS.md) for the payload and how to verify the 
 
 ## 10. Backups and restore
 
+Most owners never need the terminal. Open **Settings → Workspace → Backup and restore**.
+
+**In the app (recommended)**
+
+- **Status.** When the last nightly backup finished, its size, whether it is encrypted, and a colour.
+  **Green**: succeeded less than 36 hours ago. **Amber**: 36 hours old or older. **Red**: the last run failed
+  (reason shown). Owners get one notification a day while it stays amber or red.
+- **Back up now.** Starts the same nightly backup into the backup folder on this machine. Only a user who owns
+  **every** workspace, with two-step verification on.
+- **Download full backup.** Creates one encrypted `.hlbackup` file (database, media, settings and
+  `HEARDLOOP_TOKEN_KEY`) protected by a password you choose. Without that password the file cannot be opened.
+  Keep the file and the password safe and separate. Account password + two-step code are required to start.
+- **Restore from a `.hlbackup` file.** Upload → check with the file password → confirm with account password,
+  two-step code and the confirmation word. The app pauses (503 `maintenance`), saves a safety copy, then replaces
+  the database and media. Everyone is signed out; sign in with an account from the file. A file from a **newer**
+  Heardloop is refused until you update; an older file is upgraded. If the file's key differs from this
+  installation, LinkedIn / webhook / two-step secrets are converted; recovery codes are deleted and owners are
+  notified. Upload size: `BACKUP_UPLOAD_MAX_MB` (default 4096).
+- **Export / import settings.** Workspace settings only (templates, hashtags, audiences, appearance, webhook URL
+  without secrets), as JSON, for any workspace owner.
+
+Nightly backups on this computer remain the safety net. A `.hlbackup` is for moving or recovering the whole
+instance (including onto another computer). Do not store the file password in the same place as the file.
+
+![Backups card](assets/screenshots/settings-backups.png)
+
+### Advanced: nightly sets and scripts
+
 Every night the `backup` service writes a verified copy of the database and the media files to a folder on the
-machine that runs Heardloop. Nothing to switch on: it starts with the stack.
+machine. Nothing to switch on: it starts with the stack.
 
-**What is backed up**
-
-- The **database** (posts, versions, campaigns, metrics, members, settings, activity log).
-- The **media** volume (uploaded images and videos).
-
-**What is NOT backed up: `.env`.** It holds the database password, your LinkedIn app secret and
-`HEARDLOOP_TOKEN_KEY`, and a backup that carried them would defeat their purpose. **Keep your own copy of `.env`
-(at least `HEARDLOOP_TOKEN_KEY`) somewhere safe, away from the backup folder.** Without the original
-`HEARDLOOP_TOKEN_KEY`, the LinkedIn tokens and two-step verification secrets inside a restored database cannot be
-read: you would reconnect LinkedIn accounts and owners would need new recovery codes. If you set a backup
-passphrase (below), store it next to `HEARDLOOP_TOKEN_KEY`: an encrypted backup is useless without it.
-
-**Where, when, how long**
+**What is backed up:** the database (posts, versions, campaigns, metrics, members, settings, activity log) and the
+media volume. **Not `.env`.** Keep your own copy of `.env` (at least `HEARDLOOP_TOKEN_KEY`) somewhere safe, away
+from the backup folder. A full `.hlbackup` from the app *does* include the key inside the encrypted file; nightly
+sets do not.
 
 | Setting (in `.env`) | Default | Meaning |
 | --- | --- | --- |
-| `BACKUP_DIR` | `./backups` | Folder for the backup files (next to `docker-compose.yml`, git-ignored) |
+| `BACKUP_DIR` | `./backups` | Folder for the nightly sets (next to `docker-compose.yml`, git-ignored) |
 | `BACKUP_HOUR_UTC` | `01` | Hour of the nightly run, in UTC |
 | `BACKUP_KEEP_DAYS` | `30` | Sets older than this are deleted... |
-| `BACKUP_KEEP_MIN` | `7` | ...but this many successful sets always stay, and the newest good one is never deleted |
-| `BACKUP_PASSPHRASE` | empty | Optional. If set, the files are encrypted (AES-256, key derived with PBKDF2, 600,000 rounds) |
+| `BACKUP_KEEP_MIN` | `7` | ...but this many successful sets always stay |
+| `BACKUP_PASSPHRASE` | empty | Optional encryption for nightly sets (AES-256, PBKDF2) |
+| `BACKUP_UPLOAD_MAX_MB` | `4096` | Max size for an in-app restore upload |
 
-Each run makes one **set** named `heardloop-YYYYMMDDTHHMMSSZ`: `.dump` (database), `-media.tar.gz` (media; a
-`.enc` suffix is added when encrypted), `.sha256` (checksums), `.json` (what happened) and `latest.json` (a copy
-of the newest result). The service reads the database dump and the media archive back before it calls the set
-good, and records a failed run too. The database and the media are copied one after the other, not at the same
-instant: a post uploaded during the few seconds of a backup may be in one and not the other.
+Each run makes one **set** named `heardloop-YYYYMMDDTHHMMSSZ` (`.dump`, media archive, checksums, `latest.json`).
+On Linux the backup user (uid 70) must own `BACKUP_DIR`. Those files are private to that user.
 
-Changing `BACKUP_PASSPHRASE` only affects later backups; older sets need the passphrase they were made with.
-Encryption protects the files at rest; use a long passphrase. On Linux the backup user (uid 70) must be able to
-write to `BACKUP_DIR`: `mkdir -p backups && sudo chown 70 backups` before the first start. Backup files are
-private to that user, so copy them with `sudo` there; on Windows and macOS Docker Desktop shows them as yours.
+**Back up now (script):** `scripts/backup-now.ps1` / `.sh` — same as the in-app button, from the host.
 
-**Back up right now**
+**Restore a nightly set (script):** replaces the current database and media. Put the original `.env` in place, pick
+a set name, then:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/backup-now.ps1
+powershell -ExecutionPolicy Bypass -File scripts/restore.ps1 heardloop-20261018T010000Z
 ```
 
 ```bash
-bash scripts/backup-now.sh
+bash scripts/restore.sh heardloop-20261018T010000Z
 ```
 
-It prints the set, its size and whether it succeeded.
+The script asks for `yes`, stops `api` and `worker`, restores, and starts them again. Hand-run form:
+`docker compose run --rm -e CONFIRM_RESTORE=yes restore <set>`. If an **in-app** restore is interrupted and the
+app stays in maintenance (503), run this script with a nightly set; it clears the maintenance flag when it
+finishes.
 
-**Restore, step by step**
-
-A restore **replaces** the current database and media files with the ones in a set. Do not try it on a stack you
-cannot afford to lose without a fresh backup of it first.
-
-1. Put the original `.env` (the same `HEARDLOOP_TOKEN_KEY`) in place. For an encrypted set, make the passphrase
-   available: set `BACKUP_PASSPHRASE` in `.env`, or in your shell for this one command
-   (`$env:BACKUP_PASSPHRASE = '...'` in PowerShell, `export BACKUP_PASSPHRASE=...` in bash).
-2. Pick a set name from the files in `BACKUP_DIR` (for example `heardloop-20261018T010000Z`).
-3. Run the script. It asks you to type `yes`, stops `api` and `worker`, restores the database and the media, and
-   starts them again:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts/restore.ps1 heardloop-20261018T010000Z
-   ```
-
-   ```bash
-   bash scripts/restore.sh heardloop-20261018T010000Z
-   ```
-
-4. Open `http://localhost:8380` and check your data.
-
-Before it changes anything, the restore checks the checksums, decrypts, and reads both files; a damaged or
-wrongly decrypted set is refused. The database is restored in one transaction, so a failure leaves the old data in
-place. Done by hand, the same thing is (the `restore` service mounts the media volume read-write and runs as root
-with three capabilities, so it can write files that belong to the application user; `docker compose up` never
-starts it):
-
-```powershell
-docker compose stop api worker
-docker compose run --rm -e CONFIRM_RESTORE=yes restore heardloop-20261018T010000Z
-docker compose start api worker
-```
-
-```bash
-docker compose stop api worker
-docker compose run --rm -e CONFIRM_RESTORE=yes restore heardloop-20261018T010000Z
-docker compose start api worker
-```
-Without `CONFIRM_RESTORE=yes` the restore refuses to run. It warns if other programs are still connected to the
-database: stop `api` and `worker` first.
-
-**Restore from the app** (Settings → Workspace → Backup and restore, only for a user who owns every workspace and
-has two-step verification on). This works with a `.hlbackup` file made by **Create backup file** on the same
-card (or on another installation), not with the nightly sets above.
-
-1. Choose the file and upload it. It is stored on the server only while you restore (an unused upload is removed after two hours).
-2. Enter the file's password and press **Check file**. The whole file is read and verified; nothing is changed.
-   You see when it was made, the Heardloop version and how many workspaces, people, posts and images it holds.
-   A file made by a **newer** Heardloop version is refused: update first. A file from an older version is upgraded
-   to this version's database format as part of the restore.
-3. Press **Restore…**, enter your account password and a two-step code, and type the confirmation word. The app
-   pauses (everyone gets "maintenance" for a few minutes), a safety copy of the current data is saved, then the
-   database and the media are replaced. Everyone is signed out at the end; sign in with an account from the file.
-   If any step fails after the data was touched, the safety copy is put back and the card says so.
-
-If the file was made on an installation with a **different `HEARDLOOP_TOKEN_KEY`**, the saved LinkedIn tokens,
-webhook secrets and two-step secrets are converted to this installation's key. Recovery codes cannot be
-converted: they are deleted, and every person with two-step verification gets a notification (kind
-`security.recovery_codes_reset`) and needs to create new ones. Nothing in the file is readable without its
-password, and the key travels inside the encrypted file.
-
-The upload limit is `BACKUP_UPLOAD_MAX_MB` (default 4096) in `.env`; the web container reads it when it starts
-(`docker compose up -d` after changing it). There must be free disk space for the file, for a safety copy and for
-the unpacked images.
-
-*If the server dies in the middle of an in-app restore*, it stays paused (every request answers 503
-`maintenance`) so that nobody works on a half-restored database. There is no button for this case: run
-`scripts/restore.ps1 | .sh` with a nightly set (above). The script removes the pause flag when it finishes.
-
-**Copy backups off the machine.** A backup on the same disk does not survive a dead disk or a stolen laptop. The
-files in `BACKUP_DIR` are self-contained: point any folder sync, cloud drive or external-disk copy at that folder
-(or copy the newest set by hand). With a passphrase set, the copies are safe to store in a cloud drive.
-
-**The Backups card** (Settings → Workspace, owners): when the last backup finished, its size, whether it is
-encrypted, and a colour. **Green**: the last backup succeeded less than 36 hours ago. **Amber**: it is 36 hours
-old or older (the service is stopped, or the machine was off). **Red**: the last run failed, or its status file
-cannot be read; the reason is shown, and `docker compose logs backup` has the details. When a backup is amber or
-red, every owner gets one notification a day (in-app, by e-mail where enabled, and to the webhook as
-`backup.stale` or `backup.failed`) until it is green again. If no backup exists 36 hours after the stack started,
-that counts as amber.
-
-![Backups card](assets/screenshots/settings-backups.png)
+**Copy nightly backups off the machine.** Point sync or an external disk at `BACKUP_DIR`. With a passphrase, the
+copies are safer in cloud storage.
 
 ## 11. Updating
 
