@@ -7,10 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-02
+
+Backup download, restore from file, and settings export/import in the web UI, so an owner who never opens a
+terminal can move or recover an installation.
+
 ### Security
 
 - Settings export strips the query string and fragment from the webhook URL (they often hold a token) and marks
   `query_removed` so import can warn that the URL must be completed by hand.
+- Full backup download and restore require the account password and a two-step code (same lockout as sign-in). The
+  `.hlbackup` file is always encrypted with a password chosen at download time; that password is never stored.
 
 ### Added
 
