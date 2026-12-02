@@ -115,7 +115,11 @@ def test_export_import_round_trip_into_second_workspace(client: TestClient, worl
     data = exported.json()
     assert data["format"] == "heardloop-settings" and data["version"] == 1
     assert "secret" not in json.dumps(data)
-    assert data["webhook"] == {"url": "https://example.com/hooks/hl", "include_text": True}
+    assert data["webhook"] == {
+        "url": "https://example.com/hooks/hl",
+        "include_text": True,
+        "query_removed": False,
+    }
     assert data["workspace"]["name"] == "Export Source"
     assert any(t["name"] == "Hello" for t in data["templates"])
     assert "Heardloop" in data["hashtags"]
@@ -232,3 +236,31 @@ def test_export_never_contains_webhook_secret(client: TestClient, world: World) 
     raw = client.get(f"/api/v1/workspaces/{ws}/settings/export", headers=h).text
     assert secret not in raw
     assert "webhook_secret" not in raw
+
+
+def test_export_strips_webhook_url_query_token(client: TestClient, world: World) -> None:  # noqa: F811
+    h = _owner_headers(client)
+    ws = world.workspace_id
+    put = client.put(
+        f"/api/v1/workspaces/{ws}/webhook",
+        json={"url": "https://hooks.example.com/x?token=abc", "include_text": False},
+        headers=h,
+    )
+    assert put.status_code == 200
+    exported = client.get(f"/api/v1/workspaces/{ws}/settings/export", headers=h)
+    assert exported.status_code == 200
+    raw = exported.text
+    assert "abc" not in raw
+    data = exported.json()
+    assert data["webhook"] == {
+        "url": "https://hooks.example.com/x",
+        "include_text": False,
+        "query_removed": True,
+    }
+    preview = client.post(
+        f"/api/v1/workspaces/{ws}/settings/import/preview",
+        content=json.dumps(data).encode("utf-8"),
+        headers={**h, "Content-Type": "application/json"},
+    )
+    assert preview.status_code == 200
+    assert preview.json()["webhook_query_removed"] is True

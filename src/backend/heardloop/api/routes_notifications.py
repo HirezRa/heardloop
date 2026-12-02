@@ -19,7 +19,7 @@ from heardloop.api.deps import (
     require_client_header,
     require_permission,
 )
-from heardloop.api.schemas import Strict
+from heardloop.api.schemas import Strict, WebhookIn
 from heardloop.auth.permissions import Permission
 from heardloop.config import get_settings
 from heardloop.delivery import webhook_secret_context
@@ -88,24 +88,6 @@ class Preferences(Strict):
 class PreferencesOut(BaseModel):
     email_notifications: bool
     email_available: bool  # SMTP configured on the server
-
-
-class WebhookIn(Strict):
-    url: str = Field(min_length=1, max_length=2048)
-    include_text: bool = False
-
-    @field_validator("url")
-    @classmethod
-    def _check_url(cls, v: str) -> str:
-        v = v.strip()
-        u = urlparse(v)
-        if u.scheme not in ("http", "https") or not u.hostname:
-            raise ValueError("url must start with http:// or https:// and include a host")
-        if u.username or u.password:
-            raise ValueError("url must not contain a user name or password; use the signing secret")
-        if any(c.isspace() for c in v):
-            raise ValueError("url must not contain spaces")
-        return v
 
 
 class WebhookOut(BaseModel):

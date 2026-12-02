@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Settings export strips the query string and fragment from the webhook URL (they often hold a token) and marks
+  `query_removed` so import can warn that the URL must be completed by hand.
+
 ### Added
 
 - Settings: owners can export and import workspace settings (templates, hashtags, audiences, appearance and

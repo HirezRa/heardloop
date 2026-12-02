@@ -81,6 +81,8 @@ const en = {
       webhookWillSet: 'Will be set (new signing secret)',
       webhookAlready: 'Already configured — left as is',
       webhookNone: 'None in the file',
+      webhookQueryRemoved:
+        'The URL query string was removed on export (it may have held a token). Complete the URL by hand after import.',
       appearanceYes: 'Will replace your appearance preferences',
       appearanceNo: 'No change',
       workspaceChange: (field: string, from: string, to: string) => `${field}: ${from} → ${to}`,
@@ -1237,6 +1239,8 @@ const he: Strings = {
       webhookWillSet: 'יוגדר (סוד חתימה חדש)',
       webhookAlready: 'כבר מוגדר — יישאר כמו שהוא',
       webhookNone: 'אין בקובץ',
+      webhookQueryRemoved:
+        'מחרוזת השאילתה הוסרה בייצוא (ייתכן שהכילה אסימון). יש להשלים את הכתובת ידנית אחרי הייבוא.',
       appearanceYes: 'יוחלפו העדפות המראה שלך',
       appearanceNo: 'אין שינוי',
       workspaceChange: (field: string, from: string, to: string) => `${field}: ${from} → ${to}`,
