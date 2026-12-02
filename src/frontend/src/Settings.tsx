@@ -6,10 +6,15 @@ import {
   changePassword,
   fetchMe,
   applySettingsImport,
+  downloadBackupExport,
+  getBackupCapabilities,
+  getBackupExportStatus,
   getBackupStatus,
   getSettings,
   previewSettingsImport,
+  requestBackupRunNow,
   settingsExportUrl,
+  startBackupExport,
   mfaDisable,
   type SettingsImportApply,
   type SettingsImportPreview,
@@ -347,16 +352,64 @@ function formatBytes(n: number): string {
   return `${value.toFixed(value < 10 ? 1 : 0)} ${units[i]}`;
 }
 
-/** Owner only: the newest backup as the backup service recorded it. Nothing to configure here. */
+/** Owner only: backup status, optional run-now + full download for instance owners. */
 function BackupCard({ workspaceId }: { workspaceId: string }) {
   const [data, setData] = useState<BackupStatus | null>(null);
+  const [instanceOwner, setInstanceOwner] = useState(false);
   const [error, setError] = useState('');
+  const [runMsg, setRunMsg] = useState('');
+  const [runBusy, setRunBusy] = useState(false);
+  const [runStepUp, setRunStepUp] = useState(false);
 
-  useEffect(() => {
+  const [bundlePassword, setBundlePassword] = useState('');
+  const [bundleConfirm, setBundleConfirm] = useState('');
+  const [showBundlePw, setShowBundlePw] = useState(false);
+  const [exportStepUp, setExportStepUp] = useState(false);
+  const [exportId, setExportId] = useState<string | null>(null);
+  const [exportStatus, setExportStatus] = useState<'idle' | 'running' | 'ready' | 'failed'>('idle');
+  const [exportBytes, setExportBytes] = useState(0);
+  const [exportError, setExportError] = useState('');
+
+  const reloadStatus = useCallback(() => {
     getBackupStatus(workspaceId)
       .then(setData)
       .catch(() => setError(t.backup.loadFailed));
   }, [workspaceId]);
+
+  useEffect(() => {
+    reloadStatus();
+    getBackupCapabilities()
+      .then((c) => setInstanceOwner(c.instance_owner))
+      .catch(() => setInstanceOwner(false));
+  }, [reloadStatus]);
+
+  useEffect(() => {
+    if (!exportId || exportStatus !== 'running') return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const st = await getBackupExportStatus(exportId);
+        if (cancelled) return;
+        setExportBytes(st.bytes_done);
+        if (st.status === 'ready') setExportStatus('ready');
+        else if (st.status === 'failed') {
+          setExportStatus('failed');
+          setExportError(st.error || t.backup.downloadFailed);
+        }
+      } catch {
+        if (!cancelled) {
+          setExportStatus('failed');
+          setExportError(t.backup.downloadFailed);
+        }
+      }
+    };
+    const id = window.setInterval(() => void tick(), 1000);
+    void tick();
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [exportId, exportStatus]);
 
   let level: 'ok' | 'warn' | 'bad' | null = null;
   let label = '';
@@ -372,6 +425,62 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
       label = t.backup.ok;
     }
   }
+
+  async function pollUntilFinished(previous: string | null) {
+    const deadline = Date.now() + 10 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 3000));
+      try {
+        const next = await getBackupStatus(workspaceId);
+        setData(next);
+        if (next.finished_at && next.finished_at !== previous) {
+          setRunMsg(t.backup.runNowDone);
+          return;
+        }
+      } catch {
+        /* keep polling */
+      }
+    }
+    setRunMsg(t.backup.runNowTimeout);
+  }
+
+  async function confirmRunNow(accountPassword: string, code: string): Promise<string | null> {
+    setRunBusy(true);
+    setRunMsg('');
+    try {
+      const previous = data?.finished_at ?? null;
+      await requestBackupRunNow({ current_password: accountPassword, mfa_code: code });
+      setRunStepUp(false);
+      setRunMsg(t.backup.runNowStarted);
+      void pollUntilFinished(previous).finally(() => setRunBusy(false));
+      return null;
+    } catch (err) {
+      setRunBusy(false);
+      return errorText(err);
+    }
+  }
+
+  async function confirmExport(accountPassword: string, code: string): Promise<string | null> {
+    try {
+      const res = await startBackupExport({
+        password: bundlePassword,
+        password_confirm: bundleConfirm,
+        mfa_code: code,
+        current_password: accountPassword,
+      });
+      setExportStepUp(false);
+      setExportId(res.id);
+      setExportStatus('running');
+      setExportBytes(0);
+      setExportError('');
+      return null;
+    } catch (err) {
+      return errorText(err);
+    }
+  }
+
+  const bundleReady =
+    bundlePassword.length >= 12 && bundlePassword === bundleConfirm && exportStatus === 'idle';
 
   return (
     <section className="card backup-card">
@@ -396,11 +505,185 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
-      <p className="muted small">{t.backup.runNow}</p>
+
+      {!instanceOwner && <p className="muted small">{t.backup.instanceOwnerOnly}</p>}
+
+      {instanceOwner && (
+        <>
+          <p className="muted small">{t.backup.runNowHint}</p>
+          <button type="button" className="button secondary" disabled={runBusy} onClick={() => setRunStepUp(true)}>
+            {t.backup.runNow}
+          </button>
+          {runMsg && <p className="muted small">{runMsg}</p>}
+
+          <div className="stack" style={{ marginTop: '1.25rem' }}>
+            <h3>{t.backup.downloadTitle}</h3>
+            <p className="muted">{t.backup.downloadHint}</p>
+            <label>
+              {t.backup.password}
+              <div className="row gap">
+                <input
+                  type={showBundlePw ? 'text' : 'password'}
+                  dir="ltr"
+                  autoComplete="new-password"
+                  minLength={12}
+                  value={bundlePassword}
+                  onChange={(e) => setBundlePassword(e.target.value)}
+                  disabled={exportStatus === 'running' || exportStatus === 'ready'}
+                />
+                <button type="button" className="link" onClick={() => setShowBundlePw((v) => !v)}>
+                  {showBundlePw ? t.backup.hidePassword : t.backup.showPassword}
+                </button>
+              </div>
+            </label>
+            <label>
+              {t.backup.passwordConfirm}
+              <input
+                type={showBundlePw ? 'text' : 'password'}
+                dir="ltr"
+                autoComplete="new-password"
+                minLength={12}
+                value={bundleConfirm}
+                onChange={(e) => setBundleConfirm(e.target.value)}
+                disabled={exportStatus === 'running' || exportStatus === 'ready'}
+              />
+            </label>
+            <p className="muted small">{t.backup.passwordWarning}</p>
+            {exportStatus === 'idle' && (
+              <button type="button" className="primary" disabled={!bundleReady} onClick={() => setExportStepUp(true)}>
+                {t.backup.startDownload}
+              </button>
+            )}
+            {exportStatus === 'running' && (
+              <p>
+                {t.backup.preparing}{' '}
+                <progress max={100} value={Math.min(99, Math.round(exportBytes / 1_000_000))} />
+              </p>
+            )}
+            {exportStatus === 'ready' && exportId && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  void downloadBackupExport(exportId)
+                    .then(() => {
+                      setExportStatus('idle');
+                      setExportId(null);
+                      setBundlePassword('');
+                      setBundleConfirm('');
+                    })
+                    .catch((err) => setExportError(errorText(err)));
+                }}
+              >
+                {t.backup.downloadReady}
+              </button>
+            )}
+            {(exportStatus === 'failed' || exportError) && (
+              <p className="error" role="alert">
+                {exportError || t.backup.downloadFailed}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+
       <p className="small">
         <a href={GUIDE_BACKUPS_URL} target="_blank" rel="noreferrer noopener">{t.backup.guide}</a>
       </p>
+
+      {runStepUp && (
+        <BackupStepUpDialog
+          title={t.backup.stepUpTitle}
+          busy={runBusy}
+          onCancel={() => setRunStepUp(false)}
+          onConfirm={confirmRunNow}
+        />
+      )}
+      {exportStepUp && (
+        <BackupStepUpDialog
+          title={t.backup.stepUpTitle}
+          busy={false}
+          onCancel={() => setExportStepUp(false)}
+          onConfirm={confirmExport}
+        />
+      )}
     </section>
+  );
+}
+
+function BackupStepUpDialog({
+  title,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: (password: string, code: string) => Promise<string | null>;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const opener = document.activeElement as HTMLElement | null;
+    el.showModal();
+    return () => opener?.focus?.();
+  }, []);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError('');
+    const failure = await onConfirm(password, code.trim());
+    setSubmitting(false);
+    if (failure) setError(failure);
+  }
+
+  return (
+    <dialog ref={ref} className="modal" aria-label={title} onClose={onCancel}>
+      <form className="form" onSubmit={submit}>
+        <h3>{title}</h3>
+        <label>
+          {t.backup.accountPassword}
+          <input
+            type="password"
+            dir="ltr"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        <label>
+          {t.backup.mfaCode}
+          <input
+            dir="ltr"
+            inputMode="text"
+            autoComplete="one-time-code"
+            required
+            minLength={6}
+            maxLength={32}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="row-between">
+          <button type="button" className="link" onClick={onCancel} disabled={busy || submitting}>
+            {t.settings.cancel}
+          </button>
+          <button type="submit" className="primary" disabled={busy || submitting || password.length < 1 || code.trim().length < 6}>
+            {t.mfa.confirm}
+          </button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 

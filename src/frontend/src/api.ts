@@ -185,6 +185,65 @@ export interface BackupStatus {
 
 export const getBackupStatus = (id: string) => request<BackupStatus>('GET', `${ws(id)}/settings/backup`);
 
+export interface BackupCapabilities {
+  instance_owner: boolean;
+}
+
+export const getBackupCapabilities = () => request<BackupCapabilities>('GET', '/api/v1/backup/capabilities');
+
+export const startBackupExport = (body: {
+  password: string;
+  password_confirm: string;
+  mfa_code: string;
+  current_password: string;
+}) => request<{ id: string }>('POST', '/api/v1/backup/exports', body);
+
+export interface BackupExportStatus {
+  status: 'running' | 'ready' | 'failed' | string;
+  bytes_done: number;
+  error: string | null;
+  filename: string | null;
+}
+
+export const getBackupExportStatus = (id: string) =>
+  request<BackupExportStatus>('GET', `/api/v1/backup/exports/${encodeURIComponent(id)}`);
+
+/** Cookie-authenticated download of a ready export; returns the saved filename. */
+export async function downloadBackupExport(id: string): Promise<string> {
+  const headers: Record<string, string> = { 'X-Requested-With': 'heardloop' };
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  const res = await fetch(`/api/v1/backup/exports/${encodeURIComponent(id)}/download`, {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers,
+  });
+  if (!res.ok) {
+    let detail = 'error';
+    try {
+      const body = (await res.json()) as { detail?: unknown };
+      detail = typeof body.detail === 'string' ? body.detail : 'error';
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(res.status, detail);
+  }
+  const blob = await res.blob();
+  const match = /filename="([^"]+)"/i.exec(res.headers.get('Content-Disposition') || '');
+  const filename = match?.[1] || 'heardloop-backup.hlbackup';
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return filename;
+}
+
+export const requestBackupRunNow = (body: { current_password: string; mfa_code: string }) =>
+  request<{ ok: boolean }>('POST', '/api/v1/backup/run-now', body);
+
 /** Owner only. Downloadable JSON of workspace settings (no secrets). */
 export const settingsExportUrl = (id: string) => `${ws(id)}/settings/export`;
 

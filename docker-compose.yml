@@ -50,6 +50,7 @@ x-backend: &backend
     SMTP_SECURITY: "${SMTP_SECURITY:-starttls}"
     # Read-only view of the newest backup manifest (written by the backup service); empty = no status.
     BACKUP_MANIFEST_PATH: /backups/latest.json
+    BACKUP_STAGING_DIR: /data/staging
     UPDATE_CHECK: "${UPDATE_CHECK:-true}"
     UPDATE_CHECK_REPO: "${UPDATE_CHECK_REPO:-HirezRa/heardloop}"
     UPDATE_CHECK_TOKEN: "${UPDATE_CHECK_TOKEN:-}"
@@ -64,6 +65,7 @@ x-backend: &backend
   volumes:
     - media:/data/media
     - ${BACKUP_DIR:-./backups}:/backups:ro
+    - staging:/data/staging
   read_only: true
   tmpfs:
     - /tmp
@@ -103,6 +105,10 @@ services:
     # Runs `alembic upgrade head`, then uvicorn (see src/backend/Dockerfile).
     # No host port: the API is reachable only through the web container. For direct access during
     # development add docker-compose.dev.yml (127.0.0.1:8381).
+    volumes:
+      - media:/data/media
+      - ${BACKUP_DIR:-./backups}:/backups:ro
+      - staging:/data/staging
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).status == 200 else 1)"]
       interval: 10s
@@ -113,6 +119,10 @@ services:
   worker:
     <<: *backend
     command: ["python", "-m", "heardloop.worker.main"]
+    volumes:
+      - media:/data/media
+      - ${BACKUP_DIR:-./backups}:/backups:ro
+      - staging:/data/staging:ro
     depends_on:
       db:
         condition: service_healthy
@@ -131,6 +141,7 @@ services:
     volumes:
       - media:/data/media:ro
       - ${BACKUP_DIR:-./backups}:/backups
+      - staging:/data/staging
     read_only: true
     tmpfs:
       - /tmp
@@ -191,3 +202,4 @@ services:
 volumes:
   db-data:
   media:
+  staging:

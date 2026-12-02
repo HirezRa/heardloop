@@ -13,6 +13,7 @@ from sqlalchemy import text
 from heardloop.api import (
     routes_audiences,
     routes_auth,
+    routes_backup,
     routes_calendar,
     routes_campaigns,
     routes_linkedin,
@@ -27,6 +28,7 @@ from heardloop.api import (
     routes_version,
     routes_workspaces,
 )
+from heardloop.backup_export import ExportRegistry, sweep_expired
 from heardloop.config import get_settings
 from heardloop.db import create_engine, create_session_factory
 from heardloop.delivery import refresh_blocked_service_ips
@@ -59,6 +61,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.session_factory = create_session_factory(engine)
     await ensure_token_key(app.state.session_factory, settings.token_key.get_secret_value())
     app.state.token_protector = TokenProtector(settings.token_key.get_secret_value())
+    app.state.backup_exports = ExportRegistry()
+    sweep_expired(app.state.backup_exports, settings)
     app.state.http = httpx.AsyncClient(follow_redirects=False)  # LinkedIn, GitHub, the owner's AI server
     app.state.preview_http = guarded_client(allow_private=False)  # user URLs: pinned, vetted IPs only
     await refresh_blocked_service_ips()
@@ -138,6 +142,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_workspaces.router)
     app.include_router(routes_settings.router)
     app.include_router(routes_settings_transfer.router)
+    app.include_router(routes_backup.router)
     app.include_router(routes_linkedin.router)
     app.include_router(routes_posts.router)
     app.include_router(routes_templates.router)
