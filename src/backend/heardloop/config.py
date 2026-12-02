@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     # Newest backup manifest, written by the backup service (mounted read-only). Empty = no backup status in
     # Settings and no staleness alerts.
     backup_manifest_path: str = Field(default="/backups/latest.json", alias="BACKUP_MANIFEST_PATH")
+    # Encrypted download bundles and the "run backup now" trigger file (shared with the backup service).
+    backup_staging_dir: str = Field(default="/data/staging", alias="BACKUP_STAGING_DIR")
 
     # Optional check for a newer GitHub release (worker every 12 h). Host is fixed to api.github.com.
     update_check: bool = Field(default=True, alias="UPDATE_CHECK")

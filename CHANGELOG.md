@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Settings: owners can export and import workspace settings (templates, hashtags, audiences, appearance and
   webhook URL) as a JSON file. Merge only; secrets are never exported.
+- Settings: instance owners can download an encrypted full backup (`.hlbackup`) and start a nightly-style backup
+  from the UI (Back up now), without the terminal.
 
 ## [0.14.1] - 2026-12-02
 

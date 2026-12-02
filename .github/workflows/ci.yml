@@ -55,6 +55,11 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       # Same Python as the production image (src/backend/Dockerfile), so tests and the audit cover what runs.
       - run: uv python install 3.14
+      - name: PostgreSQL 17 client (full backup export tests)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 17\.'
       - run: uv sync --frozen
       - name: Dependency audit (known vulnerabilities in runtime packages)
         # Any finding fails the job. Accepted exceptions go in .pip-audit-ignore (one advisory id per line).

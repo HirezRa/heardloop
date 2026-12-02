@@ -22,13 +22,23 @@ WORKDIR /app
 COPY src/backend/pyproject.toml src/backend/uv.lock ./
 RUN uv sync --frozen --no-dev
 
+# PostgreSQL 17 client (must match the db service major version) for on-demand full backups.
+# python:3.14-slim is Debian trixie; postgresql-client-17 is in the default apt suite there.
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && pg_dump --version | grep -E 'pg_dump \(PostgreSQL\) 17\.' \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY VERSION ./VERSION
 COPY src/backend/alembic.ini ./
 COPY src/backend/migrations/ migrations/
 COPY src/backend/heardloop/ heardloop/
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
-    && mkdir -p /data/media && chown app /data/media
+    && mkdir -p /data/media /data/staging \
+    && chown app /data/media \
+    && chmod 0777 /data/staging
 USER app
 
 EXPOSE 8000

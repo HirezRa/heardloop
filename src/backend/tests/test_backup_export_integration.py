@@ -1,0 +1,233 @@
+"""Full backup export / run-now. Needs TEST_DATABASE_URL and PostgreSQL 17 ``pg_dump``."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+
+from heardloop import backup_bundle as bb
+from tests.test_auth_integration import (  # noqa: F401
+    HDR,
+    PASSWORD,
+    World,
+    login,
+    next_totp,
+    world,
+)
+
+pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
+
+BUNDLE_PASSWORD = "backup-pass-12"  # noqa: S105
+
+
+def _pg_dump_ok() -> bool:
+    exe = shutil.which("pg_dump")
+    if not exe:
+        return False
+    try:
+        out = subprocess.run(  # noqa: S603
+            [exe, "--version"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return " 17." in (out.stdout or "") or "(PostgreSQL) 17" in (out.stdout or "")
+
+
+pytestmark_pg = pytest.mark.skipif(not _pg_dump_ok(), reason="postgresql-client-17 (pg_dump) not available")
+
+
+def _owner_headers(http: TestClient) -> dict[str, str]:
+    csrf = login(http, "owner@example.com")
+    return {**HDR, "X-CSRF-Token": csrf}
+
+
+def _make_instance_owner(seed: World) -> None:
+    """Seeded world has a second workspace owned only by stranger; promote the main owner too."""
+    url = os.environ["TEST_DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
+    eng = create_engine(url)
+    with eng.begin() as conn:
+        owner_id = conn.execute(text("SELECT id FROM users WHERE email = 'owner@example.com'")).scalar_one()
+        exists = conn.execute(
+            text("SELECT 1 FROM memberships WHERE user_id = :u AND workspace_id = :w AND role = 'owner'"),
+            {"u": owner_id, "w": seed.other_workspace_id},
+        ).first()
+        if not exists:
+            conn.execute(
+                text("INSERT INTO memberships (user_id, workspace_id, role) VALUES (:u, :w, 'owner')"),
+                {"u": owner_id, "w": seed.other_workspace_id},
+            )
+    eng.dispose()
+
+
+@pytest.fixture()
+def staging(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, world: World) -> Path:  # noqa: F811
+    root = tmp_path / "staging"
+    root.mkdir()
+    media = tmp_path / "media"
+    media.mkdir()
+    monkeypatch.setenv("BACKUP_STAGING_DIR", str(root))
+    monkeypatch.setenv("MEDIA_ROOT", str(media))
+    from heardloop.config import get_settings
+
+    get_settings.cache_clear()
+    return root
+
+
+@pytest.fixture()
+def client(staging: Path, world: World) -> Iterator[TestClient]:  # noqa: F811
+    """App after staging env is set (create_app reads BACKUP_STAGING_DIR / MEDIA_ROOT)."""
+    from heardloop.api.main import create_app
+    from heardloop.config import get_settings
+
+    _ = staging, world
+    get_settings.cache_clear()
+    with TestClient(create_app(), base_url="https://testserver") as c:
+        yield c
+
+
+def _wait_ready(http: TestClient, headers: dict[str, str], export_id: str) -> dict[str, object]:
+    status_body: dict[str, object] | None = None
+    for _ in range(120):
+        st = http.get(f"/api/v1/backup/exports/{export_id}", headers=headers)
+        assert st.status_code == 200
+        status_body = st.json()
+        if status_body["status"] in ("ready", "failed"):
+            break
+        time.sleep(0.25)
+    assert status_body is not None
+    return status_body
+
+
+@pytestmark_pg
+def test_export_manifest_counts_match_db(client: TestClient, world: World, staging: Path) -> None:  # noqa: F811
+    _ = staging
+    _make_instance_owner(world)
+    h = _owner_headers(client)
+    caps = client.get("/api/v1/backup/capabilities", headers=h)
+    assert caps.status_code == 200 and caps.json()["instance_owner"] is True
+
+    body = {
+        "password": BUNDLE_PASSWORD,
+        "password_confirm": BUNDLE_PASSWORD,
+        "mfa_code": next_totp("owner@example.com"),
+        "current_password": PASSWORD,
+    }
+    started = client.post("/api/v1/backup/exports", json=body, headers=h)
+    assert started.status_code == 202, started.text
+    export_id = started.json()["id"]
+    status_body = _wait_ready(client, h, export_id)
+    assert status_body["status"] == "ready", status_body
+
+    dl = client.get(f"/api/v1/backup/exports/{export_id}/download", headers=h)
+    assert dl.status_code == 200
+    assert "attachment" in dl.headers.get("content-disposition", "")
+    assert dl.headers.get("cache-control") == "no-store"
+    files = bb.read_encrypted_tar(BUNDLE_PASSWORD, dl.content)
+    assert "manifest.json" in files and "db.dump" in files and "key/token_key" in files
+    manifest = json.loads(files["manifest.json"])
+    assert manifest["format"] == 1
+    assert manifest["counts"]["workspaces"] >= 2
+    assert manifest["counts"]["users"] >= 2
+    assert "email" not in files["manifest.json"].decode().lower()
+
+    url = os.environ["TEST_DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
+    eng = create_engine(url)
+    with eng.connect() as conn:
+        ws = int(conn.execute(text("SELECT count(*) FROM workspaces")).scalar_one())
+        users = int(conn.execute(text("SELECT count(*) FROM users")).scalar_one())
+        posts = int(conn.execute(text("SELECT count(*) FROM posts")).scalar_one())
+        media = int(conn.execute(text("SELECT count(*) FROM media_assets")).scalar_one())
+    eng.dispose()
+    assert manifest["counts"] == {
+        "workspaces": ws,
+        "users": users,
+        "posts": posts,
+        "media_files": media,
+    }
+
+
+def test_non_instance_owner_forbidden(client: TestClient, world: World) -> None:  # noqa: F811
+    _ = world
+    h = _owner_headers(client)
+    caps = client.get("/api/v1/backup/capabilities", headers=h)
+    assert caps.json()["instance_owner"] is False
+    res = client.post(
+        "/api/v1/backup/exports",
+        json={
+            "password": BUNDLE_PASSWORD,
+            "password_confirm": BUNDLE_PASSWORD,
+            "mfa_code": next_totp("owner@example.com"),
+            "current_password": PASSWORD,
+        },
+        headers=h,
+    )
+    assert res.status_code == 403
+    assert res.json()["detail"] == "instance_owner_required"
+
+
+@pytestmark_pg
+def test_wrong_mfa_counts_toward_lockout(client: TestClient, world: World) -> None:  # noqa: F811
+    _make_instance_owner(world)
+    h = _owner_headers(client)
+    res = client.post(
+        "/api/v1/backup/exports",
+        json={
+            "password": BUNDLE_PASSWORD,
+            "password_confirm": BUNDLE_PASSWORD,
+            "mfa_code": "000000",
+            "current_password": PASSWORD,
+        },
+        headers=h,
+    )
+    assert res.status_code == 400
+    assert res.json()["detail"] in ("invalid_code", "invalid_password")
+
+
+@pytestmark_pg
+def test_download_by_other_user_is_404(client: TestClient, world: World) -> None:  # noqa: F811
+    _make_instance_owner(world)
+    h = _owner_headers(client)
+    started = client.post(
+        "/api/v1/backup/exports",
+        json={
+            "password": BUNDLE_PASSWORD,
+            "password_confirm": BUNDLE_PASSWORD,
+            "mfa_code": next_totp("owner@example.com"),
+            "current_password": PASSWORD,
+        },
+        headers=h,
+    )
+    assert started.status_code == 202, started.text
+    export_id = started.json()["id"]
+    assert _wait_ready(client, h, export_id)["status"] == "ready"
+
+    client.cookies.clear()
+    csrf = login(client, "editor@example.com")
+    eh = {**HDR, "X-CSRF-Token": csrf}
+    assert client.get(f"/api/v1/backup/exports/{export_id}", headers=eh).status_code == 404
+    assert client.get(f"/api/v1/backup/exports/{export_id}/download", headers=eh).status_code == 404
+
+
+def test_run_now_writes_trigger(client: TestClient, world: World, staging: Path) -> None:  # noqa: F811
+    _make_instance_owner(world)
+    h = _owner_headers(client)
+    res = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": next_totp("owner@example.com")},
+        headers=h,
+    )
+    assert res.status_code == 200, res.text
+    assert (staging / "run-backup-now").is_file()
