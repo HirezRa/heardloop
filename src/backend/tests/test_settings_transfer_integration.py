@@ -8,7 +8,15 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.test_auth_integration import HDR, World, client, login, world  # noqa: F401
+from tests.test_auth_integration import (  # noqa: F401
+    HDR,
+    PASSWORD,
+    World,
+    client,
+    login,
+    next_totp,
+    world,
+)
 
 pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set")
 
@@ -16,6 +24,37 @@ pytestmark = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason=
 def _owner_headers(http: TestClient) -> dict[str, str]:
     csrf = login(http, "owner@example.com")
     return {**HDR, "X-CSRF-Token": csrf}
+
+
+def _stranger_owner_headers(http: TestClient) -> dict[str, str]:
+    """Other-workspace owner needs MFA for SETTINGS_MANAGE (not seeded with TOTP)."""
+    csrf = login(http, "stranger@example.com")
+    h = {**HDR, "X-CSRF-Token": csrf}
+    setup = http.post("/api/v1/auth/mfa/setup", json={"password": PASSWORD}, headers=h)
+    assert setup.status_code == 200, setup.text
+    secret = setup.json()["secret"]
+    enable = http.post(
+        "/api/v1/auth/mfa/enable", json={"code": next_totp("stranger@example.com", secret)}, headers=h
+    )
+    assert enable.status_code == 200, enable.text
+    # Fresh login with the new TOTP (login() defaults to the main owner's secret).
+    http.cookies.clear()
+    res = http.post(
+        "/api/v1/auth/login",
+        json={"email": "stranger@example.com", "password": PASSWORD},
+        headers=HDR,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body.get("mfa_required") is True
+    h = {**HDR, "X-CSRF-Token": body["csrf_token"]}
+    res = http.post(
+        "/api/v1/auth/mfa/verify",
+        json={"code": next_totp("stranger@example.com", secret)},
+        headers=h,
+    )
+    assert res.status_code == 200, res.text
+    return {**HDR, "X-CSRF-Token": str(res.json()["csrf_token"])}
 
 
 def test_export_import_round_trip_into_second_workspace(client: TestClient, world: World) -> None:  # noqa: F811
@@ -83,8 +122,7 @@ def test_export_import_round_trip_into_second_workspace(client: TestClient, worl
     assert any(a["code"] == "IL" for a in data["audiences"])
 
     client.cookies.clear()
-    csrf = login(client, "stranger@example.com")
-    h2 = {**HDR, "X-CSRF-Token": csrf}
+    h2 = _stranger_owner_headers(client)
     other = world.other_workspace_id
 
     preview = client.post(
