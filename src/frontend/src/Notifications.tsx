@@ -52,6 +52,8 @@ function describe(n: AppNotification): string {
       return t.notifications.kinds.securityMfaDisabled;
     case 'security.recovery_codes_regenerated':
       return t.notifications.kinds.securityCodesRegenerated;
+    case 'security.recovery_codes_reset':
+      return t.notifications.kinds.securityCodesReset;
     case 'security.sessions_revoked':
       return t.notifications.kinds.securitySessionsRevoked(Number(d.count ?? 1));
     case 'security.workspace_added':

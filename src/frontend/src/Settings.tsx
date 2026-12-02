@@ -51,6 +51,7 @@ import WebhookSettings from './WebhookSettings';
 import AppearanceSettings from './AppearanceSettings';
 import AboutSettings from './AboutSettings';
 import AudienceSettings from './AudienceSettings';
+import RestoreCard from './RestoreBackup';
 import { NAV_EVENT, pushUrl, sectionUrl } from './nav';
 
 const ROLES: Role[] = ['owner', 'editor', 'approver', 'viewer'];
@@ -584,6 +585,8 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
               </p>
             )}
           </div>
+
+          <RestoreCard />
         </>
       )}
 

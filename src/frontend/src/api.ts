@@ -244,6 +244,78 @@ export async function downloadBackupExport(id: string): Promise<string> {
 export const requestBackupRunNow = (body: { current_password: string; mfa_code: string }) =>
   request<{ ok: boolean }>('POST', '/api/v1/backup/run-now', body);
 
+export interface RestoreSummary {
+  created_at: string;
+  app_version: string;
+  counts: { workspaces: number; users: number; posts: number; media_files: number };
+  db_bytes: number;
+  media_bytes: number;
+}
+
+export interface RestoreInspect {
+  verdict: 'ok' | 'too_new' | 'bad_password' | 'damaged';
+  summary: RestoreSummary | null;
+  key_differs: boolean;
+  required_version: string | null;
+}
+
+export interface RestoreStatus {
+  step: string;
+  status: 'uploaded' | 'inspected' | 'running' | 'done' | 'failed';
+  error: string | null;
+}
+
+const restoreUrl = (id: string, tail = '') => `/api/v1/backup/restores/${encodeURIComponent(id)}${tail}`;
+
+/** Instance owner. The raw file body goes to the server as one request; progress comes from the browser. */
+export function uploadRestoreFile(
+  file: File,
+  onProgress: (loaded: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<{ id: string; size_bytes: number }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/v1/backup/restores');
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Requested-With', 'heardloop');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    if (csrfToken) xhr.setRequestHeader('X-CSRF-Token', csrfToken);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(e.loaded, e.total);
+    };
+    xhr.onload = () => {
+      let data: { detail?: unknown } = {};
+      try {
+        data = JSON.parse(xhr.responseText) as { detail?: unknown };
+      } catch {
+        /* body was not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data as unknown as { id: string; size_bytes: number });
+      else {
+        const { detail, info } = detailOf(data, xhr.statusText);
+        reject(new ApiError(xhr.status, detail, info));
+      }
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'network'));
+    xhr.onabort = () => reject(new ApiError(0, 'aborted'));
+    signal?.addEventListener('abort', () => xhr.abort());
+    xhr.send(file);
+  });
+}
+
+export const inspectRestore = (id: string, password: string) =>
+  request<RestoreInspect>('POST', restoreUrl(id, '/inspect'), { password });
+
+export const startRestore = (
+  id: string,
+  body: { password: string; current_password: string; mfa_code: string; confirm: string },
+) => request<{ id: string }>('POST', restoreUrl(id, '/start'), body);
+
+/** Needs no session (a restore ends every session); the id is the secret. Same `request` path, GET. */
+export const getRestoreStatus = (id: string) => request<RestoreStatus>('GET', restoreUrl(id, '/status'));
+
+export const discardRestore = (id: string) => request<void>('DELETE', restoreUrl(id));
+
 /** Owner only. Downloadable JSON of workspace settings (no secrets). */
 export const settingsExportUrl = (id: string) => `${ws(id)}/settings/export`;
 

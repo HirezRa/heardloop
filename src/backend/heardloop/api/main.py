@@ -1,6 +1,7 @@
 """HTTP API. Run: uvicorn heardloop.api.main:app"""
 
 import logging
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
@@ -14,6 +15,7 @@ from heardloop.api import (
     routes_audiences,
     routes_auth,
     routes_backup,
+    routes_backup_restore,
     routes_calendar,
     routes_campaigns,
     routes_linkedin,
@@ -29,6 +31,7 @@ from heardloop.api import (
     routes_workspaces,
 )
 from heardloop.backup_export import ExportRegistry, sweep_expired
+from heardloop.backup_restore import RestoreRegistry, maintenance_active, recover_interrupted, sweep_uploads
 from heardloop.config import get_settings
 from heardloop.db import create_engine, create_session_factory
 from heardloop.delivery import refresh_blocked_service_ips
@@ -49,6 +52,7 @@ _SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
+_RESTORE_STATUS = re.compile(r"/api/v1/backup/restores/[0-9a-fA-F-]{36}/status")
 _DOCS_PATHS = ("/api/docs", "/api/openapi.json")  # Swagger UI (development only) needs its own scripts
 
 
@@ -63,6 +67,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.token_protector = TokenProtector(settings.token_key.get_secret_value())
     app.state.backup_exports = ExportRegistry()
     sweep_expired(app.state.backup_exports, settings)
+    app.state.backup_restores = RestoreRegistry()
+    sweep_uploads(app.state.backup_restores, settings)
+    recover_interrupted(app.state.backup_restores, settings)  # a MAINTENANCE flag left by a dead restore
     app.state.http = httpx.AsyncClient(follow_redirects=False)  # LinkedIn, GitHub, the owner's AI server
     app.state.preview_http = guarded_client(allow_private=False)  # user URLs: pinned, vetted IPs only
     await refresh_blocked_service_ips()
@@ -86,6 +93,18 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url="/api/openapi.json" if docs else None,
     )
+
+    @app.middleware("http")
+    async def maintenance_gate(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """While a restore runs (MAINTENANCE flag on staging) only health and the restore status answer."""
+        if maintenance_active(settings) and not (
+            request.method == "GET"
+            and (request.url.path == "/api/v1/health" or _RESTORE_STATUS.fullmatch(request.url.path))
+        ):
+            return JSONResponse({"detail": "maintenance"}, status_code=503, headers={"Retry-After": "30"})
+        return await call_next(request)
 
     @app.middleware("http")
     async def security_headers(
@@ -143,6 +162,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_settings.router)
     app.include_router(routes_settings_transfer.router)
     app.include_router(routes_backup.router)
+    app.include_router(routes_backup_restore.router)
     app.include_router(routes_linkedin.router)
     app.include_router(routes_posts.router)
     app.include_router(routes_templates.router)

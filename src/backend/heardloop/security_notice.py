@@ -19,6 +19,8 @@ PASSWORD_CHANGED = "security.password_changed"  # noqa: S105  # an event name, n
 MFA_ENABLED = "security.mfa_enabled"
 MFA_DISABLED = "security.mfa_disabled"
 RECOVERY_CODES_REGENERATED = "security.recovery_codes_regenerated"
+# A restore from a backup made with another encryption key cancelled all recovery codes (they cannot move).
+RECOVERY_CODES_RESET = "security.recovery_codes_reset"
 SESSIONS_REVOKED = "security.sessions_revoked"
 # An owner added this existing account to another workspace: the person learns about it (no silent add).
 WORKSPACE_ADDED = "security.workspace_added"
@@ -28,6 +30,7 @@ SECURITY_KINDS = (
     MFA_ENABLED,
     MFA_DISABLED,
     RECOVERY_CODES_REGENERATED,
+    RECOVERY_CODES_RESET,
     SESSIONS_REVOKED,
     WORKSPACE_ADDED,
 )

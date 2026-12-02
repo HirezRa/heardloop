@@ -32,6 +32,7 @@ LINKEDIN_CLIENT_ID=unused
 LINKEDIN_CLIENT_SECRET=unused
 LINKEDIN_REDIRECT_URI=${BASE_URL}/api/v1/linkedin/callback
 UI_LANGUAGE=en
+BACKUP_UPLOAD_MAX_MB=1
 EOF
 
 cat >"$OVERLAY" <<EOF
@@ -66,6 +67,22 @@ echo "$health" | grep -q '"status"[[:space:]]*:[[:space:]]*"healthy"' || {
   echo "health body missing status healthy: $health" >&2
   exit 1
 }
+
+# The restore upload route: the nginx template must be rendered under the read-only web container (the limit
+# above is 1 MB here), and the API routes must be reachable without a session where that is by design.
+echo ">>> restore routes through nginx"
+head -c 2097152 /dev/zero >"$WORKDIR/big.bin"
+restore_post() {
+  curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Requested-With: heardloop' \
+    -H 'Content-Type: application/octet-stream' --data-binary "@$1" "${BASE_URL}/api/v1/backup/restores"
+}
+code="$(restore_post "$WORKDIR/big.bin")"
+[[ "$code" == "413" ]] || { echo "oversized restore upload: expected 413 from nginx, got $code" >&2; exit 1; }
+printf 'x' >"$WORKDIR/small.bin"
+code="$(restore_post "$WORKDIR/small.bin")"
+[[ "$code" == "401" ]] || { echo "restore upload without a session: expected 401, got $code" >&2; exit 1; }
+code="$(curl -s -o /dev/null -w '%{http_code}' "${BASE_URL}/api/v1/backup/restores/00000000-0000-4000-8000-000000000000/status")"
+[[ "$code" == "404" ]] || { echo "restore status without a session: expected 404, got $code" >&2; exit 1; }
 
 echo ">>> login page in Chromium"
 cd src/frontend

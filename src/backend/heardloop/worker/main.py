@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from heardloop.audit import clear_old_ip_addresses
 from heardloop.auth.service import prune_expired_sessions
 from heardloop.backup import check_backup_alerts
+from heardloop.backup_restore import maintenance_active
 from heardloop.config import get_settings
 from heardloop.db import create_engine, create_session_factory
 from heardloop.delivery import (
@@ -90,6 +91,11 @@ async def main() -> None:
     log.info("Worker started", extra={"poll_seconds": settings.worker_poll_seconds})
 
     while not stop.is_set():
+        if maintenance_active(settings):
+            # A restore is replacing the database and media: no publishing, e-mail, webhooks or housekeeping.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=min(settings.worker_poll_seconds, 5.0))
+            continue
         try:
             handled = await run_once(factory, publisher, utcnow, protector)
             if handled:

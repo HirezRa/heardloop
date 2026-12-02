@@ -262,6 +262,7 @@ All settings live in `.env` (git-ignored). `.env.example` lists them all.
 | `BACKUP_HOUR_UTC` | `01` | Hour (UTC, 0-23) of the nightly backup |
 | `BACKUP_KEEP_DAYS` / `BACKUP_KEEP_MIN` | `30` / `7` | Delete sets older than this many days, but always keep at least this many good ones |
 | `BACKUP_PASSPHRASE` | empty | Optional. If set, backups are encrypted and useless without it; store it with `HEARDLOOP_TOKEN_KEY` |
+| `BACKUP_UPLOAD_MAX_MB` | `4096` | Largest `.hlbackup` file the in-app restore accepts (the web container reads it at start) |
 
 Personal overrides (other ports, bind mounts) go in `docker-compose.override.yml`, which is git-ignored.
 
