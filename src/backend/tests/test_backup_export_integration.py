@@ -75,7 +75,8 @@ def _make_instance_owner(seed: World) -> None:
             exists = (
                 await conn.execute(
                     text(
-                        "SELECT 1 FROM memberships WHERE user_id = :u AND workspace_id = :w AND role = 'owner'"
+                        "SELECT 1 FROM memberships"
+                        " WHERE user_id = :u AND workspace_id = :w AND role = 'owner'"
                     ),
                     {"u": owner_id, "w": seed.other_workspace_id},
                 )
