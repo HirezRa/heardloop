@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Back up now could start a backup every 30 seconds until the trigger file was removed; it now runs once and at
+  most every 10 minutes.
+
 ## [0.15.0] - 2026-12-02
 
 Backup download, restore from file, and settings export/import in the web UI, so an owner who never opens a

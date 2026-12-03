@@ -438,6 +438,8 @@ const en = {
     invalid_code: 'Wrong code.',
     invalid_password: 'Wrong password.',
     instance_owner_required: 'Only a user who owns every workspace on this installation can do this.',
+    backup_recently_requested:
+      'A backup was already requested in the last few minutes. Try again in a few minutes.',
     not_a_backup: 'This is not a Heardloop backup file.',
     not_enough_space: 'Not enough free disk space on the server for this.',
     restore_busy: 'A restore is already running or was just started.',
@@ -1689,6 +1691,7 @@ const he: Strings = {
     invalid_code: 'קוד שגוי.',
     invalid_password: 'סיסמה שגויה.',
     instance_owner_required: 'רק משתמש שהוא בעלים של כל סביבות העבודה בהתקנה הזו יכול לעשות זאת.',
+    backup_recently_requested: 'כבר התבקש גיבוי בדקות האחרונות. נסו שוב בעוד כמה דקות.',
     not_a_backup: 'זה לא קובץ גיבוי של Heardloop.',
     not_enough_space: 'אין מספיק מקום פנוי בדיסק של השרת לפעולה הזו.',
     restore_busy: 'שחזור כבר רץ או התחיל זה עתה.',

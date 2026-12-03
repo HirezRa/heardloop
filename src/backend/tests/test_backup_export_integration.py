@@ -247,3 +247,47 @@ def test_run_now_writes_trigger(client: TestClient, world: World, staging: Path)
     )
     assert res.status_code == 200, res.text
     assert (staging / "run-backup-now").is_file()
+
+
+def test_run_now_rate_limits_within_ten_minutes(
+    client: TestClient, world: World, staging: Path, monkeypatch  # noqa: F811
+) -> None:
+    from heardloop import backup_export as be
+
+    _make_instance_owner(world)
+    h = _owner_headers(client)
+    first = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": next_totp("owner@example.com")},
+        headers=h,
+    )
+    assert first.status_code == 200, first.text
+    second = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": next_totp("owner@example.com")},
+        headers=h,
+    )
+    assert second.status_code == 429, second.text
+    assert second.json()["detail"] == "backup_recently_requested"
+
+    # After the window (mock): request succeeds again.
+    monkeypatch.setattr(be, "trigger_recently_requested", lambda settings, *, now=None: False)
+    third = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": next_totp("owner@example.com")},
+        headers=h,
+    )
+    assert third.status_code == 200, third.text
+
+
+def test_trigger_recently_requested_uses_mtime(staging: Path) -> None:
+    from heardloop import backup_export as be
+    from heardloop.config import get_settings
+
+    settings = get_settings()
+    path = staging / "run-backup-now"
+    path.write_text("1\n", encoding="ascii")
+    assert be.trigger_recently_requested(settings) is True
+    old = time.time() - (be.TRIGGER_MIN_INTERVAL_SEC + 30)
+    os.utime(path, (old, old))
+    assert be.trigger_recently_requested(settings) is False

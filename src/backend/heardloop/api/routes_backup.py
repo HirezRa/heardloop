@@ -32,6 +32,7 @@ from heardloop.backup_export import (
     libpq_url,
     staging_dir,
     sweep_expired,
+    trigger_recently_requested,
     user_owns_every_workspace,
     write_run_now_trigger,
 )
@@ -265,6 +266,8 @@ async def run_now(
     await confirm_second_factor(db, request, principal.user.id, body.mfa_code)
 
     settings = get_settings()
+    if await asyncio.to_thread(trigger_recently_requested, settings):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "backup_recently_requested")
     await asyncio.to_thread(write_run_now_trigger, settings)
     audit.record(
         db,
