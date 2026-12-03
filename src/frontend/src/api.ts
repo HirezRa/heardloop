@@ -193,6 +193,19 @@ export interface BackupCapabilities {
 
 export const getBackupCapabilities = () => request<BackupCapabilities>('GET', '/api/v1/backup/capabilities');
 
+export interface NightlyBackupSet {
+  set_name: string;
+  finished_at: string;
+  status: string;
+  encrypted: boolean;
+  db_bytes: number;
+  media_bytes: number;
+  error: string | null;
+}
+
+export const listNightlyBackupSets = () =>
+  request<{ sets: NightlyBackupSet[] }>('GET', '/api/v1/backup/nightly-sets');
+
 export const startBackupExport = (body: {
   password: string;
   password_confirm: string;

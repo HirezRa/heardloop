@@ -175,6 +175,13 @@ printf '%s  %s\n%s  %s\n' "$db_sum" "$DUMP" "$media_sum" "$MEDIA" >"$BACKUP_ROOT
 files_json="$(printf '    {"name": "%s", "bytes": %s, "sha256": "%s"},\n    {"name": "%s", "bytes": %s, "sha256": "%s"}' \
   "$DUMP" "$db_bytes" "$db_sum" "$MEDIA" "$media_bytes" "$media_sum")"
 write_manifest "ok" "" "$files_json" "$db_bytes" "$media_bytes"
+# Data files: owner postgres, group hlbackup, no world read. Manifests stay 0644 (see write_manifest).
+for f in "$BACKUP_ROOT/$DUMP" "$BACKUP_ROOT/$MEDIA" "$BACKUP_ROOT/$SET.sha256"; do
+  if [ -f "$f" ]; then
+    chgrp hlbackup "$f" 2>/dev/null || true
+    chmod 0640 "$f" 2>/dev/null || true
+  fi
+done
 FINISHED_OK=1
 jlog "backup.done" ",\"set\":\"$SET\",\"bytes\":$((db_bytes + media_bytes)),\"encrypted\":$([ "$PASSPHRASE_SET" -eq 1 ] && echo true || echo false)"
 

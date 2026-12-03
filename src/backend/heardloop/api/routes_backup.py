@@ -36,6 +36,7 @@ from heardloop.backup_export import (
     unowned_workspace_names,
     write_run_now_trigger,
 )
+from heardloop.backup_nightly import list_nightly_sets
 from heardloop.config import get_settings
 from heardloop.models import User
 from heardloop.security.passwords import verify_password_async
@@ -85,6 +86,20 @@ class BackupCapabilitiesOut(Strict):
     unowned_workspaces: list[str] = Field(default_factory=list)
 
 
+class NightlySetOut(Strict):
+    set_name: str
+    finished_at: str
+    status: str
+    encrypted: bool
+    db_bytes: int
+    media_bytes: int
+    error: str | None = None
+
+
+class NightlySetsOut(Strict):
+    sets: list[NightlySetOut]
+
+
 def _registry(request: Request) -> ExportRegistry:
     reg = getattr(request.app.state, "backup_exports", None)
     if reg is None:
@@ -129,6 +144,27 @@ async def capabilities(principal: CurrentPrincipal, db: Db) -> BackupCapabilitie
         instance_owner=not missing,
         unowned_workspaces=missing,
         recently_requested=await asyncio.to_thread(trigger_recently_requested, settings),
+    )
+
+
+@router.get("/nightly-sets")
+async def nightly_sets(principal: CurrentPrincipal, db: Db) -> NightlySetsOut:
+    """Instance owner: nightly sets on this machine (manifest fields only; no paths)."""
+    await _require_instance_owner(db, principal)
+    rows = await asyncio.to_thread(list_nightly_sets, get_settings())
+    return NightlySetsOut(
+        sets=[
+            NightlySetOut(
+                set_name=r.set_name,
+                finished_at=r.finished_at,
+                status=r.status,
+                encrypted=r.encrypted,
+                db_bytes=r.db_bytes,
+                media_bytes=r.media_bytes,
+                error=r.error,
+            )
+            for r in rows
+        ]
     )
 
 

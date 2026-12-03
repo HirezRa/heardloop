@@ -704,6 +704,9 @@ const en = {
       'Full backup download, restore and Back up now are only available to a user who owns every workspace on this instance.',
     instanceOwnerMissing: (names: string[]) =>
       `You must own every workspace on this instance. Missing ownership: ${names.join(', ')}.`,
+    nightlyTitle: 'Backups on this computer',
+    nightlyHint: 'Nightly sets in the backup folder on this machine. Restore from one of them without uploading a file.',
+    nightlyNone: 'No nightly backup sets found yet.',
     downloadTitle: 'Download full backup',
     downloadHint:
       'One file with all data, images and settings. You can restore from it on another computer too.',
@@ -1960,6 +1963,9 @@ const he: Strings = {
       'הורדת גיבוי מלא, שחזור ו«גיבוי עכשיו» זמינים רק למשתמש שהוא בעלים של כל סביבות העבודה בהתקנה הזו.',
     instanceOwnerMissing: (names: string[]) =>
       `יש להיות בעלים של כל סביבות העבודה בהתקנה. חסרה בעלות על: ${names.join(', ')}.`,
+    nightlyTitle: 'גיבויים במחשב הזה',
+    nightlyHint: 'סטים ליליים בתיקיית הגיבויים במחשב הזה. אפשר לשחזר מאחד מהם בלי להעלות קובץ.',
+    nightlyNone: 'עדיין אין סטי גיבוי ליליים.',
     downloadTitle: 'הורדת גיבוי מלא',
     downloadHint: 'קובץ אחד עם כל הנתונים, התמונות וההגדרות. אפשר לשחזר ממנו גם במחשב אחר.',
     password: 'סיסמת הגיבוי',
