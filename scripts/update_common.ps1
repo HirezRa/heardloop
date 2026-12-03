@@ -29,3 +29,18 @@ function Invoke-NativePreferExitCode {
         $ErrorActionPreference = $prev
     }
 }
+
+function Get-NativeOutput {
+    # Soft probe: capture stdout lines; stderr / non-zero exit never throw under Stop.
+    # Same idea as scripts/install.ps1 Get-NativeOutput.
+    param([scriptblock]$Script)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        return @(& $Script 2>$null | ForEach-Object { "$_" })
+    } catch {
+        return @()
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
