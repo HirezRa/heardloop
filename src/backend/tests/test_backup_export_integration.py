@@ -249,11 +249,11 @@ def test_run_now_writes_trigger(client: TestClient, world: World, staging: Path)
     assert (staging / "run-backup-now").is_file()
 
 
-def test_run_now_rate_limits_within_ten_minutes(
+def test_run_now_rate_limits_within_ten_minutes(  # noqa: F811
     client: TestClient,
     world: World,
     staging: Path,
-    monkeypatch,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from heardloop import backup_export as be
 
