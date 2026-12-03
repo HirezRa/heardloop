@@ -21,6 +21,7 @@ from tests.test_auth_integration import (  # noqa: F401
     HDR,
     PASSWORD,
     World,
+    _last_step,
     login,
     next_totp,
     world,
@@ -247,3 +248,97 @@ def test_run_now_writes_trigger(client: TestClient, world: World, staging: Path)
     )
     assert res.status_code == 200, res.text
     assert (staging / "run-backup-now").is_file()
+
+
+def _owner_failed_login_count() -> int:
+    async def _run() -> int:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.connect() as conn:
+            count = (
+                await conn.execute(
+                    text("SELECT failed_login_count FROM users WHERE email = 'owner@example.com'")
+                )
+            ).scalar_one()
+        await eng.dispose()
+        return int(count)
+
+    return asyncio.run(_run())
+
+
+def _fresh_owner_totp() -> str:
+    """Current-window code after clearing replay (login + earlier step-up already used ±1)."""
+
+    async def _clear() -> None:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.begin() as conn:
+            await conn.execute(
+                text("UPDATE users SET mfa_last_used_step = NULL WHERE email = 'owner@example.com'")
+            )
+        await eng.dispose()
+
+    asyncio.run(_clear())
+    _last_step.pop("owner@example.com", None)
+    return next_totp("owner@example.com")
+
+
+def test_run_now_rate_limits_within_ten_minutes(
+    client: TestClient,
+    world: World,  # noqa: F811
+    staging: Path,
+) -> None:
+    """Cooldown before password/MFA: same TOTP -> 429; wrong password does not lock out."""
+    from heardloop import backup_export as be
+
+    _make_instance_owner(world)
+    h = _owner_headers(client)
+    code = next_totp("owner@example.com")
+    first = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": code},
+        headers=h,
+    )
+    assert first.status_code == 200, first.text
+
+    # Same code again within the window: rate limit must win (proves check is before MFA).
+    second = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": code},
+        headers=h,
+    )
+    assert second.status_code == 429, second.text
+    assert second.json()["detail"] == "backup_recently_requested"
+    assert client.get("/api/v1/backup/capabilities", headers=h).json()["recently_requested"] is True
+
+    before_failures = _owner_failed_login_count()
+    wrong_pw = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": "not-the-password", "mfa_code": code},
+        headers=h,
+    )
+    assert wrong_pw.status_code == 429, wrong_pw.text
+    assert wrong_pw.json()["detail"] == "backup_recently_requested"
+    assert _owner_failed_login_count() == before_failures
+
+    # After the window (age the trigger mtime): a fresh TOTP succeeds.
+    path = staging / "run-backup-now"
+    old = time.time() - (be.TRIGGER_MIN_INTERVAL_SEC + 30)
+    os.utime(path, (old, old))
+    third = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": _fresh_owner_totp()},
+        headers=h,
+    )
+    assert third.status_code == 200, third.text
+
+
+def test_trigger_recently_requested_uses_mtime(staging: Path) -> None:
+    from heardloop import backup_export as be
+    from heardloop.config import get_settings
+
+    settings = get_settings()
+    path = staging / "run-backup-now"
+    path.write_text("1\n", encoding="ascii")
+    assert be.trigger_recently_requested(settings) is True
+    old = time.time() - (be.TRIGGER_MIN_INTERVAL_SEC + 30)
+    os.utime(path, (old, old))
+    assert be.trigger_recently_requested(settings) is False
