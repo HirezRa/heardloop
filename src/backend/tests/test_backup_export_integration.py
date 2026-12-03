@@ -249,9 +249,9 @@ def test_run_now_writes_trigger(client: TestClient, world: World, staging: Path)
     assert (staging / "run-backup-now").is_file()
 
 
-def test_run_now_rate_limits_within_ten_minutes(  # noqa: F811
+def test_run_now_rate_limits_within_ten_minutes(
     client: TestClient,
-    world: World,
+    world: World,  # noqa: F811
     staging: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
