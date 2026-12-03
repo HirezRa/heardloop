@@ -268,7 +268,6 @@ def test_run_now_rate_limits_within_ten_minutes(
     client: TestClient,
     world: World,  # noqa: F811
     staging: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Cooldown before password/MFA: same TOTP -> 429; wrong password does not lock out."""
     from heardloop import backup_export as be
@@ -303,8 +302,10 @@ def test_run_now_rate_limits_within_ten_minutes(
     assert wrong_pw.json()["detail"] == "backup_recently_requested"
     assert _owner_failed_login_count() == before_failures
 
-    # After the window (mock): a fresh TOTP time step succeeds.
-    monkeypatch.setattr(be, "trigger_recently_requested", lambda settings, *, now=None: False)
+    # After the window (age the trigger mtime): a fresh TOTP time step succeeds.
+    path = staging / "run-backup-now"
+    old = time.time() - (be.TRIGGER_MIN_INTERVAL_SEC + 30)
+    os.utime(path, (old, old))
     third = client.post(
         "/api/v1/backup/run-now",
         json={"current_password": PASSWORD, "mfa_code": next_totp("owner@example.com")},
