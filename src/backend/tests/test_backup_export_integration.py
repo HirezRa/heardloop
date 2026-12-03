@@ -249,31 +249,59 @@ def test_run_now_writes_trigger(client: TestClient, world: World, staging: Path)
     assert (staging / "run-backup-now").is_file()
 
 
+def _owner_failed_login_count() -> int:
+    async def _run() -> int:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.connect() as conn:
+            count = (
+                await conn.execute(text("SELECT failed_login_count FROM users WHERE email = 'owner@example.com'"))
+            ).scalar_one()
+        await eng.dispose()
+        return int(count)
+
+    return asyncio.run(_run())
+
+
 def test_run_now_rate_limits_within_ten_minutes(
     client: TestClient,
     world: World,  # noqa: F811
     staging: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Cooldown is checked before password/MFA: same TOTP still yields 429; wrong password does not lock out."""
     from heardloop import backup_export as be
 
     _make_instance_owner(world)
     h = _owner_headers(client)
+    code = next_totp("owner@example.com")
     first = client.post(
         "/api/v1/backup/run-now",
-        json={"current_password": PASSWORD, "mfa_code": next_totp("owner@example.com")},
+        json={"current_password": PASSWORD, "mfa_code": code},
         headers=h,
     )
     assert first.status_code == 200, first.text
+
+    # Same code again within the window: rate limit must win (proves check is before MFA).
     second = client.post(
         "/api/v1/backup/run-now",
-        json={"current_password": PASSWORD, "mfa_code": next_totp("owner@example.com")},
+        json={"current_password": PASSWORD, "mfa_code": code},
         headers=h,
     )
     assert second.status_code == 429, second.text
     assert second.json()["detail"] == "backup_recently_requested"
+    assert client.get("/api/v1/backup/capabilities", headers=h).json()["recently_requested"] is True
 
-    # After the window (mock): request succeeds again.
+    before_failures = _owner_failed_login_count()
+    wrong_pw = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": "not-the-password", "mfa_code": code},
+        headers=h,
+    )
+    assert wrong_pw.status_code == 429, wrong_pw.text
+    assert wrong_pw.json()["detail"] == "backup_recently_requested"
+    assert _owner_failed_login_count() == before_failures
+
+    # After the window (mock): a fresh TOTP time step succeeds.
     monkeypatch.setattr(be, "trigger_recently_requested", lambda settings, *, now=None: False)
     third = client.post(
         "/api/v1/backup/run-now",

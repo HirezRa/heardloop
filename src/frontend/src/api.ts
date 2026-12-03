@@ -187,6 +187,7 @@ export const getBackupStatus = (id: string) => request<BackupStatus>('GET', `${w
 
 export interface BackupCapabilities {
   instance_owner: boolean;
+  recently_requested?: boolean;
 }
 
 export const getBackupCapabilities = () => request<BackupCapabilities>('GET', '/api/v1/backup/capabilities');

@@ -445,6 +445,21 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
     setRunMsg(t.backup.runNowTimeout);
   }
 
+  async function openRunNowStepUp() {
+    setRunMsg('');
+    try {
+      const caps = await getBackupCapabilities();
+      setInstanceOwner(caps.instance_owner);
+      if (caps.recently_requested) {
+        setRunMsg(t.errors.backup_recently_requested);
+        return;
+      }
+    } catch {
+      /* still offer step-up; server enforces the cooldown */
+    }
+    setRunStepUp(true);
+  }
+
   async function confirmRunNow(accountPassword: string, code: string): Promise<string | null> {
     setRunBusy(true);
     setRunMsg('');
@@ -457,6 +472,11 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
       return null;
     } catch (err) {
       setRunBusy(false);
+      if (err instanceof ApiError && err.detail === 'backup_recently_requested') {
+        setRunStepUp(false);
+        setRunMsg(t.errors.backup_recently_requested);
+        return null;
+      }
       return errorText(err);
     }
   }
@@ -512,7 +532,7 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
       {instanceOwner && (
         <>
           <p className="muted small">{t.backup.runNowHint}</p>
-          <button type="button" className="button secondary" disabled={runBusy} onClick={() => setRunStepUp(true)}>
+          <button type="button" className="button secondary" disabled={runBusy} onClick={() => void openRunNowStepUp()}>
             {t.backup.runNow}
           </button>
           {runMsg && <p className="muted small">{runMsg}</p>}
