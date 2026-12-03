@@ -69,6 +69,7 @@ export default function AboutSettings({
       ? aboutUpdateLines(info.update_status, info.version, {
           upToDate: t.about.upToDate,
           available: t.about.available,
+          aheadOfRelease: t.about.aheadOfRelease,
           neverChecked: t.about.neverChecked,
           updatesDisabled: t.about.updatesDisabled,
           checkError: t.about.checkError,

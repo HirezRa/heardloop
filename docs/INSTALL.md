@@ -308,7 +308,7 @@ The script makes a backup first, downloads the newest release, rebuilds and rest
 Heardloop comes back healthy. It never touches `.env`. When a new version is published, owners also see a
 notice in the app with what changed. Add `-VerifyTag` (or set `HEARDLOOP_VERIFY_TAG=1`; `--verify-tag` for
 `update.sh`) to refuse a release tag that has no valid signature from a key your git trusts; nothing is
-changed when the check fails.
+changed when the check fails. Maintainers cutting a release: see [RELEASE.md](RELEASE.md).
 
 ## 12. Troubleshooting
 

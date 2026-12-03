@@ -162,6 +162,8 @@ def test_current_only_after_success() -> None:
         url="https://github.com/HirezRa/heardloop/releases/tag/v0.9.4",
     )
     assert public_update_status(current, "0.9.4", enabled=True)["status"] == "current"
+    ahead = public_update_status(current, "0.9.5", enabled=True)
+    assert ahead["status"] == "ahead" and ahead["latest"] == "0.9.4"
     assert public_update_status(None, "0.9.4", enabled=True)["status"] == "never"
     assert public_update_status(None, "0.9.4", enabled=False)["status"] == "disabled"
     failed = UpdateCheckState(checked_at="t", error="network")

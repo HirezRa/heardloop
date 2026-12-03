@@ -22,6 +22,12 @@ jobs:
         run: python3 scripts/check_english.py --all
       - name: Version files agree
         run: python3 scripts/check_versions.py
+      - name: Release tag present when VERSION is dated in CHANGELOG
+        # Only on main: the bump commit may land before the tag; later pushes fail until tagged (#132).
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          git fetch --tags --force
+          python3 scripts/check_release_tag.py
       - name: Docs assets referenced
         run: python3 scripts/check_assets.py
       - name: Markdown relative links and anchors

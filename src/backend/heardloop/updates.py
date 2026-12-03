@@ -372,6 +372,14 @@ def public_update_status(state: UpdateCheckState | None, current: str, *, enable
             "notes": state.notes or "",
             "checked_at": state.checked_at,
         }
+    if state.latest is not None and state.error is None and is_newer(current, state.latest):
+        # Running build is ahead of GitHub Latest (tag missing or not published yet).
+        return {
+            "status": "ahead",
+            "latest": state.latest,
+            "url": state.url,
+            "checked_at": state.checked_at,
+        }
     if state.latest is not None and state.error is None:
         return {"status": "current", "checked_at": state.checked_at}
     return {"status": "never"}

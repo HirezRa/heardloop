@@ -13,6 +13,12 @@ export type UpdateStatus =
       checked_at?: string;
     }
   | {
+      status: 'ahead';
+      latest: string;
+      url?: string;
+      checked_at?: string;
+    }
+  | {
       status: 'error';
       error: string;
       checked_at?: string;
@@ -24,6 +30,7 @@ export type UpdateStatus =
 export type AboutUpdateCopy = {
   upToDate: (version: string) => string;
   available: (latest: string) => string;
+  aheadOfRelease: (latest: string) => string;
   neverChecked: string;
   updatesDisabled: string;
   checkError: (reason: string, lastOk: string | null) => string;
@@ -55,6 +62,9 @@ export function aboutUpdateLines(
   }
   if (status.status === 'newer') {
     return { kind: 'newer', text: copy.available(status.latest) };
+  }
+  if (status.status === 'ahead') {
+    return { kind: 'muted', text: copy.aheadOfRelease(status.latest) };
   }
   if (status.status === 'current') {
     return { kind: 'ok', text: copy.upToDate(runningVersion) };
