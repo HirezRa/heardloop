@@ -180,7 +180,9 @@ def test_non_instance_owner_forbidden(client: TestClient, world: World) -> None:
     _ = world
     h = _owner_headers(client)
     caps = client.get("/api/v1/backup/capabilities", headers=h)
-    assert caps.json()["instance_owner"] is False
+    body = caps.json()
+    assert body["instance_owner"] is False
+    assert "Other" in body.get("unowned_workspaces", [])
     res = client.post(
         "/api/v1/backup/exports",
         json={
@@ -192,7 +194,34 @@ def test_non_instance_owner_forbidden(client: TestClient, world: World) -> None:
         headers=h,
     )
     assert res.status_code == 403
-    assert res.json()["detail"] == "instance_owner_required"
+    detail = res.json()["detail"]
+    assert isinstance(detail, dict)
+    assert detail.get("code") == "instance_owner_required"
+    assert "Other" in detail.get("workspaces", [])
+
+
+def test_orphan_workspace_does_not_block_instance_owner(client: TestClient, world: World) -> None:  # noqa: F811
+    """A workspace with zero memberships must not deny instance-owner powers."""
+    _make_instance_owner(world)
+
+    async def _add_orphan() -> None:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO workspaces (id, name, time_zone, require_approval, created_at,"
+                    " weekly_digest, webhook_include_text)"
+                    " VALUES (gen_random_uuid(), 'Orphan', 'UTC', false, NOW(), true, false)"
+                )
+            )
+        await eng.dispose()
+
+    asyncio.run(_add_orphan())
+    h = _owner_headers(client)
+    caps = client.get("/api/v1/backup/capabilities", headers=h)
+    assert caps.status_code == 200
+    assert caps.json()["instance_owner"] is True
+    assert caps.json().get("unowned_workspaces") == []
 
 
 @pytestmark_pg

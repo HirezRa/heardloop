@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Back up now could start a backup every 30 seconds until the trigger file was removed; it now runs once and at
   most every 10 minutes.
+- Instance-owner backup actions no longer fail because of a workspace that has no members; the 403 response and
+  Settings UI list the workspaces the user does not own.
+- Update scripts warn when `HEARDLOOP_TOKEN_KEY` is set in the shell (it overrides `.env` and usually causes
+  `TokenKeyMismatchError`). The value is never printed.
 
 ## [0.15.0] - 2026-12-02
 

@@ -15,7 +15,13 @@ import { t } from './i18n';
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     const known = (t.errors as Record<string, string>)[err.detail];
-    if (known) return known;
+    if (known) {
+      const names = err.info?.workspaces;
+      if (err.detail === 'instance_owner_required' && Array.isArray(names) && names.length > 0) {
+        return t.backup.instanceOwnerMissing(names.map(String));
+      }
+      return known;
+    }
     if (err.status === 422) return t.errors.invalid;
   }
   return t.errors.generic;

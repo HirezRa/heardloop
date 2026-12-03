@@ -59,7 +59,13 @@ const ROLES: Role[] = ['owner', 'editor', 'approver', 'viewer'];
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     const known = (t.errors as Record<string, string>)[err.detail];
-    if (known) return known;
+    if (known) {
+      const names = err.info?.workspaces;
+      if (err.detail === 'instance_owner_required' && Array.isArray(names) && names.length > 0) {
+        return t.backup.instanceOwnerMissing(names.map(String));
+      }
+      return known;
+    }
     if (err.status === 422) return t.errors.invalid;
   }
   return t.errors.generic;
@@ -357,6 +363,7 @@ function formatBytes(n: number): string {
 function BackupCard({ workspaceId }: { workspaceId: string }) {
   const [data, setData] = useState<BackupStatus | null>(null);
   const [instanceOwner, setInstanceOwner] = useState(false);
+  const [unownedWorkspaces, setUnownedWorkspaces] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [runMsg, setRunMsg] = useState('');
   const [runBusy, setRunBusy] = useState(false);
@@ -380,8 +387,14 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
   useEffect(() => {
     reloadStatus();
     getBackupCapabilities()
-      .then((c) => setInstanceOwner(c.instance_owner))
-      .catch(() => setInstanceOwner(false));
+      .then((c) => {
+        setInstanceOwner(c.instance_owner);
+        setUnownedWorkspaces(c.unowned_workspaces ?? []);
+      })
+      .catch(() => {
+        setInstanceOwner(false);
+        setUnownedWorkspaces([]);
+      });
   }, [reloadStatus]);
 
   useEffect(() => {
@@ -450,6 +463,7 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
     try {
       const caps = await getBackupCapabilities();
       setInstanceOwner(caps.instance_owner);
+      setUnownedWorkspaces(caps.unowned_workspaces ?? []);
       if (caps.recently_requested) {
         setRunMsg(t.errors.backup_recently_requested);
         return;
@@ -527,7 +541,13 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
       )}
       {error && <p className="error" role="alert">{error}</p>}
 
-      {!instanceOwner && <p className="muted small">{t.backup.instanceOwnerOnly}</p>}
+      {!instanceOwner && (
+        <p className="muted small">
+          {unownedWorkspaces.length > 0
+            ? t.backup.instanceOwnerMissing(unownedWorkspaces)
+            : t.backup.instanceOwnerOnly}
+        </p>
+      )}
 
       {instanceOwner && (
         <>

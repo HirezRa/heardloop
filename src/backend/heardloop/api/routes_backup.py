@@ -33,7 +33,7 @@ from heardloop.backup_export import (
     staging_dir,
     sweep_expired,
     trigger_recently_requested,
-    user_owns_every_workspace,
+    unowned_workspace_names,
     write_run_now_trigger,
 )
 from heardloop.config import get_settings
@@ -82,6 +82,7 @@ class BackupRunNowOut(Strict):
 class BackupCapabilitiesOut(Strict):
     instance_owner: bool
     recently_requested: bool = False
+    unowned_workspaces: list[str] = Field(default_factory=list)
 
 
 def _registry(request: Request) -> ExportRegistry:
@@ -95,8 +96,12 @@ def _registry(request: Request) -> ExportRegistry:
 async def _require_instance_owner(db: Db, principal: CurrentPrincipal) -> None:
     if principal.user.mfa_enabled_at is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "mfa_required")
-    if not await user_owns_every_workspace(db, principal.user.id):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "instance_owner_required")
+    missing = await unowned_workspace_names(db, principal.user.id)
+    if missing:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            {"code": "instance_owner_required", "workspaces": missing},
+        )
 
 
 async def _verify_account_password(db: Db, user_id: object, password: str) -> User:
@@ -119,8 +124,10 @@ async def _verify_account_password(db: Db, user_id: object, password: str) -> Us
 @router.get("/capabilities")
 async def capabilities(principal: CurrentPrincipal, db: Db) -> BackupCapabilitiesOut:
     settings = get_settings()
+    missing = await unowned_workspace_names(db, principal.user.id)
     return BackupCapabilitiesOut(
-        instance_owner=await user_owns_every_workspace(db, principal.user.id),
+        instance_owner=not missing,
+        unowned_workspaces=missing,
         recently_requested=await asyncio.to_thread(trigger_recently_requested, settings),
     )
 
