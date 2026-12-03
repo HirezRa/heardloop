@@ -34,24 +34,23 @@ function Get-FilesVersionTag {
 
 function Get-RunningVersionTag {
     # Returns "vX.Y.Z", "" if unknown / stack down (caller prints the not-running message).
-    $cid = ""
-    try { $cid = (docker compose ps -q api 2>$null | Select-Object -First 1).Trim() } catch { $cid = "" }
+    # Soft docker probes use Get-NativeOutput so PS 5.1 + Stop never abort on redirected stderr.
+    $cid = ((Get-NativeOutput { docker compose ps -q api }) | Select-Object -First 1)
+    if ($null -eq $cid) { $cid = "" } else { $cid = $cid.Trim() }
     if (-not $cid) { return "" }
 
-    $label = ""
-    try {
-        # Single-quoted format so PowerShell does not expand the Go template.
-        $label = (docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' $cid 2>$null | Select-Object -First 1)
-        if ($null -eq $label) { $label = "" } else { $label = $label.Trim() }
-    } catch { $label = "" }
+    # Single-quoted format so PowerShell does not expand the Go template.
+    $label = ((Get-NativeOutput {
+            docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' $cid
+        }) | Select-Object -First 1)
+    if ($null -eq $label) { $label = "" } else { $label = $label.Trim() }
     if ($label -match '^\d+\.\d+\.\d+$') { return "v$label" }
     if ($label -match '^v\d+\.\d+\.\d+$') { return $label }
 
-    $fromApp = ""
-    try {
-        $fromApp = (docker compose exec -T api python -c "from heardloop.version import app_version; print(app_version())" 2>$null | Select-Object -Last 1)
-        if ($null -eq $fromApp) { $fromApp = "" } else { $fromApp = $fromApp.Trim() }
-    } catch { $fromApp = "" }
+    $fromApp = ((Get-NativeOutput {
+            docker compose exec -T api python -c "from heardloop.version import app_version; print(app_version())"
+        }) | Select-Object -Last 1)
+    if ($null -eq $fromApp) { $fromApp = "" } else { $fromApp = $fromApp.Trim() }
     if ($fromApp -match '^\d+\.\d+\.\d+$') { return "v$fromApp" }
     if ($fromApp -match '^v\d+\.\d+\.\d+$') { return $fromApp }
     return ""
@@ -88,12 +87,9 @@ function Invoke-RebuildAndUp([string]$sha, [string]$versionPlain, [string]$rollb
     $healthy = $false
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 3
-        # Prefer exit code over stderr: PS 5.1 + Stop can abort on compose warnings.
-        $prevEap = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        $ps = docker compose ps --format json 2>$null
-        $plain = docker compose ps 2>$null | Out-String
-        $ErrorActionPreference = $prevEap
+        # Soft probes: Get-NativeOutput (PS 5.1 + Stop must not abort on compose stderr).
+        $ps = (Get-NativeOutput { docker compose ps --format json }) -join "`n"
+        $plain = (Get-NativeOutput { docker compose ps }) -join "`n"
         if ($ps -match '"Service"\s*:\s*"api"' -and $ps -match '"Health"\s*:\s*"healthy"') {
             $healthy = $true
             break
@@ -214,13 +210,15 @@ Write-Host "Running backup..."
 if ($LASTEXITCODE -ne 0) { Fail "Backup did not report ok; update aborted." }
 
 $backupSet = ""
-try {
-    $json = docker compose run -T --rm --no-deps --entrypoint cat backup /backups/latest.json 2>$null
-    if ($json) {
-        $m = ($json -join "`n") | ConvertFrom-Json
+$jsonLines = Get-NativeOutput {
+    docker compose run -T --rm --no-deps --entrypoint cat backup /backups/latest.json
+}
+if ($jsonLines.Count -gt 0) {
+    try {
+        $m = ($jsonLines -join "`n") | ConvertFrom-Json
         $backupSet = [string]$m.set
-    }
-} catch { }
+    } catch { }
+}
 
 $rollbackFiles = $filesTag
 if ($planRebuildOnly) {

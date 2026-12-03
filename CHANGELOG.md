@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `update.ps1` soft docker probes use `Get-NativeOutput` so Windows PowerShell 5.1 no longer aborts on redirected
+  stderr during version detection, health wait, or reading `latest.json`.
+
 ## [0.15.1] - 2026-12-03
 
 ### Fixed
