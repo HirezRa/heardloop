@@ -21,6 +21,7 @@ from tests.test_auth_integration import (  # noqa: F401
     HDR,
     PASSWORD,
     World,
+    _last_step,
     login,
     next_totp,
     world,
@@ -264,6 +265,22 @@ def _owner_failed_login_count() -> int:
     return asyncio.run(_run())
 
 
+def _fresh_owner_totp() -> str:
+    """Current-window code after clearing replay (login + earlier step-up already used ±1)."""
+
+    async def _clear() -> None:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.begin() as conn:
+            await conn.execute(
+                text("UPDATE users SET mfa_last_used_step = NULL WHERE email = 'owner@example.com'")
+            )
+        await eng.dispose()
+
+    asyncio.run(_clear())
+    _last_step.pop("owner@example.com", None)
+    return next_totp("owner@example.com")
+
+
 def test_run_now_rate_limits_within_ten_minutes(
     client: TestClient,
     world: World,  # noqa: F811
@@ -302,13 +319,13 @@ def test_run_now_rate_limits_within_ten_minutes(
     assert wrong_pw.json()["detail"] == "backup_recently_requested"
     assert _owner_failed_login_count() == before_failures
 
-    # After the window (age the trigger mtime): a fresh TOTP time step succeeds.
+    # After the window (age the trigger mtime): a fresh TOTP succeeds.
     path = staging / "run-backup-now"
     old = time.time() - (be.TRIGGER_MIN_INTERVAL_SEC + 30)
     os.utime(path, (old, old))
     third = client.post(
         "/api/v1/backup/run-now",
-        json={"current_password": PASSWORD, "mfa_code": next_totp("owner@example.com")},
+        json={"current_password": PASSWORD, "mfa_code": _fresh_owner_totp()},
         headers=h,
     )
     assert third.status_code == 200, third.text
