@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-03
+
 ### Fixed
 
 - Back up now could start a backup every 30 seconds until the trigger file was removed; it now runs once and at
-  most every 10 minutes.
+  most every 10 minutes. The cooldown is checked before password and MFA so a repeat request does not burn a
+  code or lockout count.
 - Instance-owner backup actions no longer fail because of a workspace that has no members; the 403 response and
   Settings UI list the workspaces the user does not own.
 - Update scripts warn when `HEARDLOOP_TOKEN_KEY` is set in the shell (it overrides `.env` and usually causes
