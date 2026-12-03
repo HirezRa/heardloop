@@ -87,8 +87,10 @@ def _prefs_of(user: User) -> UiPrefs:
 
 async def _member_workspace_ids(db: Db, user_id: object) -> set[uuid.UUID]:
     rows = (
-        await db.execute(select(Membership.workspace_id).where(Membership.user_id == user_id))
-    ).scalars().all()
+        (await db.execute(select(Membership.workspace_id).where(Membership.user_id == user_id)))
+        .scalars()
+        .all()
+    )
     return set(rows)
 
 
