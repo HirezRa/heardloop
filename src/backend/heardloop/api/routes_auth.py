@@ -86,14 +86,17 @@ def _prefs_of(user: User) -> UiPrefs:
 
 
 async def _member_workspace_ids(db: Db, user_id: object) -> set[uuid.UUID]:
-    rows = (await db.execute(select(Membership.workspace_id).where(Membership.user_id == user_id))).scalars().all()
+    rows = (
+        await db.execute(select(Membership.workspace_id).where(Membership.user_id == user_id))
+    ).scalars().all()
     return set(rows)
 
 
 @router.get("/me/preferences")
 async def get_preferences(principal: CurrentPrincipal, db: Db) -> UiPrefs:
     prefs = _prefs_of(principal.user)
-    if prefs.workspace_id is not None and prefs.workspace_id not in await _member_workspace_ids(db, principal.user.id):
+    member_ids = await _member_workspace_ids(db, principal.user.id)
+    if prefs.workspace_id is not None and prefs.workspace_id not in member_ids:
         return prefs.model_copy(update={"workspace_id": None})
     return prefs
 
