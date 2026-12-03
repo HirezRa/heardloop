@@ -63,6 +63,10 @@ function Confirm-RunningEquals([string]$expectedTag) {
 }
 
 function Invoke-RebuildAndUp([string]$sha, [string]$versionPlain, [string]$rollbackHint, [string]$backupSet) {
+    if ($env:HEARDLOOP_TOKEN_KEY) {
+        Write-Host "WARNING: HEARDLOOP_TOKEN_KEY is set in this shell and overrides .env."
+        Write-Host "That is the usual cause of TokenKeyMismatchError. Clear it before compose, or compose will use the shell value."
+    }
     $env:GIT_SHA = $sha
     $env:VERSION = $versionPlain
     Write-Host "Building (VERSION=$versionPlain GIT_SHA=$sha)..."

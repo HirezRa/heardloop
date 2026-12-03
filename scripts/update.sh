@@ -69,6 +69,10 @@ running_version_tag() {
 
 rebuild_and_up() {
   local sha="$1" version_plain="$2" rollback_hint="$3" backup_set="$4"
+  if [[ -n "${HEARDLOOP_TOKEN_KEY:-}" ]]; then
+    echo "WARNING: HEARDLOOP_TOKEN_KEY is set in this shell and overrides .env."
+    echo "That is the usual cause of TokenKeyMismatchError. Clear it before compose, or compose will use the shell value."
+  fi
   export GIT_SHA="$sha"
   export VERSION="$version_plain"
   echo "Building (VERSION=${version_plain} GIT_SHA=${sha})..."

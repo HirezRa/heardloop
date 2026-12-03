@@ -699,6 +699,8 @@ const en = {
     loadFailed: 'Could not load the backup status.',
     instanceOwnerOnly:
       'Full backup download, restore and Back up now are only available to a user who owns every workspace on this instance.',
+    instanceOwnerMissing: (names: string[]) =>
+      `You must own every workspace on this instance. Missing ownership: ${names.join(', ')}.`,
     downloadTitle: 'Download full backup',
     downloadHint:
       'One file with all data, images and settings. You can restore from it on another computer too.',
@@ -1951,6 +1953,8 @@ const he: Strings = {
     loadFailed: 'לא ניתן לטעון את מצב הגיבוי.',
     instanceOwnerOnly:
       'הורדת גיבוי מלא, שחזור ו«גיבוי עכשיו» זמינים רק למשתמש שהוא בעלים של כל סביבות העבודה בהתקנה הזו.',
+    instanceOwnerMissing: (names: string[]) =>
+      `יש להיות בעלים של כל סביבות העבודה בהתקנה. חסרה בעלות על: ${names.join(', ')}.`,
     downloadTitle: 'הורדת גיבוי מלא',
     downloadHint: 'קובץ אחד עם כל הנתונים, התמונות וההגדרות. אפשר לשחזר ממנו גם במחשב אחר.',
     password: 'סיסמת הגיבוי',

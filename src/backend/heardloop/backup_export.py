@@ -148,11 +148,17 @@ async def row_counts(session: AsyncSession) -> dict[str, int]:
     }
 
 
-async def user_owns_every_workspace(session: AsyncSession, user_id: uuid.UUID) -> bool:
-    """True when the user is an owner of every workspace (vacuous if there are none)."""
-    workspace_ids = set((await session.execute(select(Workspace.id))).scalars().all())
-    if not workspace_ids:
-        return True
+async def membered_workspace_ids(session: AsyncSession) -> set[uuid.UUID]:
+    """Workspace ids that have at least one membership. Empty workspaces belong to nobody."""
+    rows = (await session.execute(select(Membership.workspace_id).distinct())).scalars().all()
+    return set(rows)
+
+
+async def unowned_workspace_names(session: AsyncSession, user_id: uuid.UUID) -> list[str]:
+    """Names of membered workspaces the user does not own (sorted). Used in 403 / UI copy."""
+    membered = await membered_workspace_ids(session)
+    if not membered:
+        return []
     owned = set(
         (
             await session.execute(
@@ -164,7 +170,20 @@ async def user_owns_every_workspace(session: AsyncSession, user_id: uuid.UUID) -
         .scalars()
         .all()
     )
-    return workspace_ids <= owned
+    missing = membered - owned
+    if not missing:
+        return []
+    stmt = select(Workspace.name).where(Workspace.id.in_(missing)).order_by(Workspace.name)
+    names = (await session.execute(stmt)).scalars().all()
+    return list(names)
+
+
+async def user_owns_every_workspace(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """True when the user owns every workspace that has members (vacuous if there are none).
+
+    Workspaces with zero memberships are ignored: they block nobody and still appear in backups.
+    """
+    return not await unowned_workspace_names(session, user_id)
 
 
 def _pg_env(dsn: str) -> dict[str, str]:
