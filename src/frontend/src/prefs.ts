@@ -18,6 +18,8 @@ export interface UiPrefs {
   accent: string;
   /** Latest update version the owner dismissed on the banner (e.g. "0.9.1"). */
   dismissed_update: string | null;
+  /** Last workspace chosen in the switcher; ignored when the user left that workspace. */
+  workspace_id: string | null;
 }
 
 export const DEFAULT_PREFS: UiPrefs = {
@@ -28,6 +30,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   theme: 'system',
   accent: '#0a66c2',
   dismissed_update: null,
+  workspace_id: null,
 };
 
 export const ACCENTS = ['#0a66c2', '#1a7f37', '#9333ea', '#c2410c', '#be123c', '#0f766e', '#4b5563'] as const;

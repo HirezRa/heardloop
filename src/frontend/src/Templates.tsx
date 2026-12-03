@@ -21,6 +21,7 @@ import { formatDateTime } from './dates';
 import { t } from './i18n';
 import { askConfirm } from './dialogs';
 import { countCharacters } from './unicodeFormat';
+import { currentMembership } from './workspace';
 
 const MAX_CHARS = 3000;
 const PLACEHOLDER_RE = /\{\{([A-Za-z0-9_\u058f-\u05ff]{1,32})\}\}/g;
@@ -78,7 +79,7 @@ function TemplatePreview({ body, link }: { body: string; link: LinkCard | null }
 }
 
 export default function Templates({ me }: { me: Me }) {
-  const membership = me.memberships[0];
+  const membership = currentMembership(me);
   const wsId = membership?.workspace_id ?? '';
   const canWrite = membership?.role === 'owner' || membership?.role === 'editor' || membership?.role === 'approver';
   const isOwner = membership?.role === 'owner';

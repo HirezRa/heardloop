@@ -329,9 +329,29 @@ def test_ui_preferences_roundtrip(client: TestClient, world: World) -> None:
         "font_size": "l",
         "theme": "dark",
         "accent": "#AA3366",
+        "workspace_id": str(world.workspace_id),
     }
     saved = client.put("/api/v1/auth/me/preferences", json=prefs, headers=h).json()
     assert saved["accent"] == "#aa3366" and saved["font_size"] == "l"
+    assert saved["workspace_id"] == str(world.workspace_id)
     assert client.get("/api/v1/auth/me").json()["ui_prefs"]["theme"] == "dark"
     for bad in ({"theme": "neon"}, {"accent": "red"}, {"font_size": "xxl"}, {"locale": "fr"}, {"unknown": 1}):
         assert client.put("/api/v1/auth/me/preferences", json={**prefs, **bad}, headers=h).status_code == 422
+
+
+def test_workspace_pref_ignores_non_membership(client: TestClient, world: World) -> None:
+    """A workspace the user is not in (or left) is dropped, not stored."""
+    csrf = login(client, "viewer@example.com")
+    h = {**HDR, "X-CSRF-Token": csrf}
+    prefs = {
+        "locale": None,
+        "date_format": "dmy",
+        "time_format": "24h",
+        "font_size": "m",
+        "theme": "system",
+        "accent": "#0a66c2",
+        "workspace_id": str(world.other_workspace_id),
+    }
+    saved = client.put("/api/v1/auth/me/preferences", json=prefs, headers=h).json()
+    assert saved["workspace_id"] is None
+    assert client.get("/api/v1/auth/me").json()["ui_prefs"]["workspace_id"] is None

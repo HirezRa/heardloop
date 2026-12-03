@@ -21,7 +21,8 @@ import LegalLinks from './LegalLinks';
 import NotesDialog from './NotesDialog';
 import Icon from './Icon';
 import ScreenBoundary from './ScreenBoundary';
-import { acceptCurrentUrl, confirmDiscard, hasUnsaved, lastAppUrl, pushUrl, sectionUrl, type NavParams } from './nav';
+import { acceptCurrentUrl, confirmDiscard, hasUnsaved, lastAppUrl, pushUrl, replaceUrl, sectionUrl, type NavParams } from './nav';
+import { currentMembership } from './workspace';
 
 // Screens other than the calendar (the default) load on first use: the first download stays small.
 const Accounts = lazy(() => import('./Accounts'));
@@ -121,6 +122,8 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
     go('posts', { post: postId });
   }
 
+  const workspace = currentMembership(me);
+
   /** Every screen change goes through here: unsaved-edit guard, address bar, then state. */
   async function go(id: SectionId, params: NavParams = {}) {
     const sameScreen = id === active && !notFound;
@@ -130,11 +133,32 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
       return;
     }
     if (!sameScreen && !(await confirmDiscard())) return;
-    pushUrl(sectionUrl(id, params));
+    const withWs = {
+      ...params,
+      ws: params.ws ?? (me.memberships.length > 1 ? workspace?.workspace_id : undefined),
+    };
+    pushUrl(sectionUrl(id, withWs));
     setMenuOpen(false);
     setFocusPostId(params.post ?? null);
     setNotFound(false);
     setActive(id);
+  }
+
+  async function switchWorkspace(workspaceId: string) {
+    if (!workspace || workspace.workspace_id === workspaceId) return;
+    if (!(await confirmDiscard())) return;
+    const nextPrefs = { ...me.ui_prefs, workspace_id: workspaceId };
+    try {
+      const saved = await saveUiPrefs(nextPrefs);
+      applyPrefs(saved);
+      const q = new URLSearchParams(window.location.search);
+      q.set('ws', workspaceId);
+      const search = q.toString();
+      replaceUrl(search ? `/?${search}` : '/');
+      onMeChange({ ...me, ui_prefs: saved });
+    } catch {
+      /* keep current workspace if save fails */
+    }
   }
 
   /** Settings -> Workspace, where audiences are managed (the editor and the campaign form link here). */
@@ -227,7 +251,6 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
 
   const section = SECTIONS.find((s) => s.id === active) ?? SECTIONS[0];
   const [title, description] = t.sections[section.id];
-  const workspace = me.memberships[0];
   const update = workspace?.role === 'owner' ? appVersion?.update : null;
   const showUpdateBanner =
     !!update?.available && update.latest !== me.ui_prefs.dismissed_update;
@@ -245,9 +268,28 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
         <div className="sidebar-top">
           <div>
             <div className="brand">Heardloop</div>
-            {/* The workspace name only adds information when it is not the product name again. */}
-            {workspace && workspace.workspace_name.trim().toLowerCase() !== 'heardloop' && (
-              <div className="muted small">{workspace.workspace_name}</div>
+            {me.memberships.length > 1 && workspace ? (
+              <label className="workspace-switcher">
+                <span className="visually-hidden">{t.workspaceSwitcher}</span>
+                <select
+                  value={workspace.workspace_id}
+                  onChange={(e) => void switchWorkspace(e.target.value)}
+                  aria-label={t.workspaceSwitcher}
+                >
+                  {me.memberships.map((m) => (
+                    <option key={m.workspace_id} value={m.workspace_id}>
+                      {m.workspace_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              workspace &&
+              workspace.workspace_name.trim().toLowerCase() !== 'heardloop' && (
+                <div className="muted small">
+                  <bdi>{workspace.workspace_name}</bdi>
+                </div>
+              )
             )}
           </div>
           {/* Narrow screens only (CSS): the menu folds away so the screen's content comes first. */}

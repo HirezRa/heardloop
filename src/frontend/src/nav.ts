@@ -3,7 +3,7 @@
 import { askConfirm } from './dialogs';
 import { t } from './i18n';
 
-export type NavParams = { tab?: string; post?: string; campaign?: string };
+export type NavParams = { tab?: string; post?: string; campaign?: string; ws?: string };
 
 /** Fired after the app changes the URL itself (pushState fires no popstate); screens with sub-state listen. */
 export const NAV_EVENT = 'heardloop:navigate';
@@ -15,6 +15,7 @@ export function sectionUrl(section: string, params: NavParams = {}): string {
   if (params.tab) q.set('tab', params.tab);
   if (params.post) q.set('post', params.post);
   if (params.campaign) q.set('campaign', params.campaign);
+  if (params.ws) q.set('ws', params.ws);
   const s = q.toString();
   return s ? `/?${s}` : '/';
 }

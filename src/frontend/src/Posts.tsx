@@ -51,6 +51,7 @@ import Icon from './Icon';
 import { truncateCodePoints } from './textCut';
 import { askConfirm, askText } from './dialogs';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
+import { currentMembership } from './workspace';
 
 const MAX_CHARS = 3000;
 const SEE_MORE_AT = 210; // LinkedIn cuts the feed preview at roughly this many characters
@@ -541,7 +542,7 @@ export default function Posts({
   focusPostId?: string | null;
   onOpenAudiences?: () => void;
 }) {
-  const membership = me.memberships[0];
+  const membership = currentMembership(me);
   const role = membership?.role;
   const canWrite = role === 'owner' || role === 'editor' || role === 'approver';
   const canApprove = role === 'owner' || role === 'approver';

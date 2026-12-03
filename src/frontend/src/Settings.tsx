@@ -53,6 +53,7 @@ import AboutSettings from './AboutSettings';
 import AudienceSettings from './AudienceSettings';
 import RestoreCard from './RestoreBackup';
 import { NAV_EVENT, pushUrl, sectionUrl } from './nav';
+import { currentMembership } from './workspace';
 
 const ROLES: Role[] = ['owner', 'editor', 'approver', 'viewer'];
 
@@ -84,7 +85,7 @@ export default function Settings({
   appVersion: AppVersion | null;
   onAppVersion: (v: AppVersion | null) => void;
 }) {
-  const membership = me.memberships[0];
+  const membership = currentMembership(me);
   const isOwner = membership?.role === 'owner';
   const tabs: Tab[] = isOwner
     ? ['appearance', 'workspace', 'members', 'security', 'webhook', 'audit', 'about']

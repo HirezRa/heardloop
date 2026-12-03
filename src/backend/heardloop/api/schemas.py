@@ -106,6 +106,8 @@ class UiPrefs(Strict):
     theme: Literal["system", "light", "dark"] = "system"
     accent: str = "#0a66c2"
     dismissed_update: str | None = None
+    # Last workspace the user chose in the switcher; ignored when they left that workspace.
+    workspace_id: uuid.UUID | None = None
 
     @field_validator("accent")
     @classmethod
