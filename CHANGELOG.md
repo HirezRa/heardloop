@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release safety: CI on `main` fails when a dated CHANGELOG version has no matching git tag (except the bump
   commit itself); weekly dependency audit workflow; About says when this build is newer than the latest
   published release; release checklist in `docs/RELEASE.md`.
+- SSH-signed release tags from v0.16.0: `.github/allowed_signers`, Release workflow `git verify-tag`, and
+  docs for owner signing and operator `-VerifyTag` / `--verify-tag`.
+- Settings: instance owners can restore from a nightly backup set already on this computer (plain or
+  encrypted with the backup-folder passphrase), reusing the in-app restore pipeline.
 
 ### Fixed
 

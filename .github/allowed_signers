@@ -1,0 +1,4 @@
+# SSH keys trusted for signed Heardloop release tags (git verify-tag / -VerifyTag).
+# Format: <principal> namespaces="git" <key-type> <key> [comment]
+# The principal must match the tagger email (git config user.email) when the tag is signed.
+43018322+HirezRa@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINoFZvEGrkv0S+wL568nKnW0UM+7LgMCZ58Hg/ZCivdy heardloop tag signing

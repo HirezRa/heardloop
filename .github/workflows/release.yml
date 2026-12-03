@@ -20,12 +20,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false  # this job can write; the release step gets its own token
       - name: Tag must match VERSION
         run: |
           tag="${GITHUB_REF_NAME}"
           ver="$(tr -d '[:space:]' < VERSION)"
           test "$tag" = "v${ver}"
+      - name: Tag must be signed (SSH, from v0.16.0 on)
+        # Trust only the public keys in .github/allowed_signers. Unsigned or unknown keys fail the release.
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          # Ensure the annotated tag object (with signature) is present even on a shallow-ish fetch.
+          git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
+          git config --global gpg.ssh.allowedSignersFile "${GITHUB_WORKSPACE}/.github/allowed_signers"
+          if ! git verify-tag "$tag"; then
+            echo "::error::Tag ${tag} is unsigned or the signature is not in .github/allowed_signers. From v0.16.0 on, release tags must be SSH-signed."
+            exit 1
+          fi
       - name: Extract changelog section
         run: python3 scripts/changelog_section.py "${GITHUB_REF_NAME#v}" > /tmp/release-body.md
       - name: Create GitHub Release

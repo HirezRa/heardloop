@@ -308,7 +308,10 @@ The script makes a backup first, downloads the newest release, rebuilds and rest
 Heardloop comes back healthy. It never touches `.env`. When a new version is published, owners also see a
 notice in the app with what changed. Add `-VerifyTag` (or set `HEARDLOOP_VERIFY_TAG=1`; `--verify-tag` for
 `update.sh`) to refuse a release tag that has no valid signature from a key your git trusts; nothing is
-changed when the check fails. Maintainers cutting a release: see [RELEASE.md](RELEASE.md).
+changed when the check fails. From v0.16.0 on, release tags are SSH-signed. Trust the public keys in
+[`.github/allowed_signers`](../.github/allowed_signers) by setting
+`git config --global gpg.ssh.allowedSignersFile` to that file in your clone (details and owner signing
+setup: [RELEASE.md](RELEASE.md)). Maintainers cutting a release: see [RELEASE.md](RELEASE.md).
 
 ## 12. Troubleshooting
 
