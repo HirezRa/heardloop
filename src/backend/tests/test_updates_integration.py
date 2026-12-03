@@ -101,7 +101,8 @@ def test_version_check_post_returns_200_like_get(client: TestClient, world: Worl
     assert "update" in body and "update_status" in body
     assert body["update_status"] is not None
     assert body["update_status"]["status"] in {
-        "newer",
+            "ahead",
+            "newer",
         "current",
         "error",
         "never",

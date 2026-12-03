@@ -641,6 +641,8 @@ const en = {
     n8nExample: 'n8n example workflow',
     updates: 'Updates',
     available: (latest: string) => `Heardloop v${latest} is available.`,
+    aheadOfRelease: (latest: string) =>
+      `This build is newer than the latest published release (v${latest}).`,
     upToDate: (version: string) => `You are on the latest version (v${version})`,
     neverChecked: 'Updates have not been checked yet.',
     updatesDisabled: 'Automatic update checks are turned off on this server.',
@@ -1896,6 +1898,7 @@ const he: Strings = {
     n8nExample: 'דוגמת תהליך n8n',
     updates: 'עדכונים',
     available: (latest: string) => `Heardloop v${latest} זמין.`,
+    aheadOfRelease: (latest: string) => `הבנייה הזו חדשה יותר מהגרסה האחרונה שפורסמה (v${latest}).`,
     upToDate: (version: string) => `אתה על הגרסה העדכנית ביותר (v${version})`,
     neverChecked: 'עדיין לא בוצעה בדיקת עדכונים.',
     updatesDisabled: 'בדיקות העדכון האוטומטיות כבויות בשרת הזה.',

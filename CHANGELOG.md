@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Workspace switcher in the sidebar when a user belongs to more than one workspace; choice stored in
   `ui_prefs.workspace_id` (and optional `?ws=` in the URL).
+- Release safety: CI on `main` fails when a dated CHANGELOG version has no matching git tag (except the bump
+  commit itself); weekly dependency audit workflow; About says when this build is newer than the latest
+  published release; release checklist in `docs/RELEASE.md`.
 
 ### Fixed
 
