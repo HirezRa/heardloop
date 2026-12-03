@@ -165,6 +165,8 @@ class RestoreJob:
     summary: dict[str, Any] | None = None
     key_differs: bool = False
     safety_path: Path | None = None
+    # Ephemeral pack password for nightly→bundle restores; never written to the state file.
+    bundle_password: str | None = None
 
     def public(self) -> dict[str, str | None]:
         return {"step": self.step, "status": self.status, "error": self.error}

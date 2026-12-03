@@ -10,7 +10,9 @@ import {
   getBackupCapabilities,
   getBackupExportStatus,
   getBackupStatus,
+  listNightlyBackupSets,
   getSettings,
+  type NightlyBackupSet,
   previewSettingsImport,
   requestBackupRunNow,
   settingsExportUrl,
@@ -51,6 +53,7 @@ import WebhookSettings from './WebhookSettings';
 import AppearanceSettings from './AppearanceSettings';
 import AboutSettings from './AboutSettings';
 import AudienceSettings from './AudienceSettings';
+import NightlyRestoreRow from './NightlyRestore';
 import RestoreCard from './RestoreBackup';
 import { NAV_EVENT, pushUrl, sectionUrl } from './nav';
 import { currentMembership } from './workspace';
@@ -378,6 +381,7 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
   const [exportStatus, setExportStatus] = useState<'idle' | 'running' | 'ready' | 'failed'>('idle');
   const [exportBytes, setExportBytes] = useState(0);
   const [exportError, setExportError] = useState('');
+  const [nightlySets, setNightlySets] = useState<NightlyBackupSet[] | null>(null);
 
   const reloadStatus = useCallback(() => {
     getBackupStatus(workspaceId)
@@ -391,6 +395,13 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
       .then((c) => {
         setInstanceOwner(c.instance_owner);
         setUnownedWorkspaces(c.unowned_workspaces ?? []);
+        if (c.instance_owner) {
+          listNightlyBackupSets()
+            .then((r) => setNightlySets(r.sets))
+            .catch(() => setNightlySets([]));
+        } else {
+          setNightlySets(null);
+        }
       })
       .catch(() => {
         setInstanceOwner(false);
@@ -624,6 +635,30 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
               <p className="error" role="alert">
                 {exportError || t.backup.downloadFailed}
               </p>
+            )}
+          </div>
+
+          <div className="stack" style={{ marginTop: '1.25rem' }}>
+            <h3>{t.backup.nightlyTitle}</h3>
+            <p className="muted">{t.backup.nightlyHint}</p>
+            {nightlySets === null && <p className="muted small">{t.loading}</p>}
+            {nightlySets && nightlySets.length === 0 && <p className="muted small">{t.backup.nightlyNone}</p>}
+            {nightlySets && nightlySets.length > 0 && (
+              <ul className="plain-list">
+                {nightlySets.slice(0, 20).map((s) => (
+                  <li key={s.set_name}>
+                    <bdi dir="ltr">{s.set_name}</bdi>
+                    {' · '}
+                    {formatDateTime(new Date(s.finished_at))}
+                    {' · '}
+                    {s.status === 'ok' ? t.backup.ok : t.backup.failed}
+                    {s.encrypted ? ` · ${t.backup.encrypted}` : ''}
+                    {' · '}
+                    {t.backup.size(formatBytes(s.db_bytes + s.media_bytes))}
+                    <NightlyRestoreRow set={s} />
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
 

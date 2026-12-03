@@ -36,7 +36,9 @@ COPY src/backend/alembic.ini ./
 COPY src/backend/migrations/ migrations/
 COPY src/backend/heardloop/ heardloop/
 
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
+RUN groupadd --gid 10070 hlbackup \
+    && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin --gid hlbackup app \
+    && usermod -aG hlbackup app \
     && mkdir -p /data/media /data/staging \
     && chown app /data/media \
     && chmod 1777 /data/staging
