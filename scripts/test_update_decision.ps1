@@ -92,5 +92,14 @@ if ($out -ne 'after') {
     Write-Host "ok   stderr-safe native call (exit=$code) -> after"
 }
 
+# Get-NativeOutput: soft probes keep stdout and never throw under Stop.
+$lines = Get-NativeOutput { cmd /c 'echo hello && echo warn 1>&2' }
+if (($lines -join '|') -notmatch 'hello') {
+    Write-Host "FAIL Get-NativeOutput: got='$($lines -join '|')'"
+    $failed++
+} else {
+    Write-Host "ok   Get-NativeOutput soft probe -> $($lines -join '|')"
+}
+
 if ($failed -gt 0) { exit 1 }
 Write-Host "All decision and dirty-tree cases passed."
