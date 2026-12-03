@@ -5,6 +5,9 @@ export const REPO = 'https://github.com/HirezRa/heardloop';
 /** Language-independent INSTALL anchor for update steps (EN + HE). */
 export const UPDATE_DOC_HASH = '#update';
 
+/** Language-independent INSTALL anchor for the AI connection check (EN + HE). */
+export const AI_CHECK_DOC_HASH = '#ai-check';
+
 export function installDocUrl(pathEn: string, pathHe: string | undefined, locale: string): string {
   const path = locale === 'he' && pathHe ? pathHe : pathEn;
   return `${REPO}/blob/main/${path}`;
@@ -12,6 +15,10 @@ export function installDocUrl(pathEn: string, pathHe: string | undefined, locale
 
 export function installUpdateDocUrl(locale: string): string {
   return installDocUrl('docs/INSTALL.md', 'docs/he/INSTALL.md', locale) + UPDATE_DOC_HASH;
+}
+
+export function installAiCheckDocUrl(locale: string): string {
+  return installDocUrl('docs/INSTALL.md', 'docs/he/INSTALL.md', locale) + AI_CHECK_DOC_HASH;
 }
 
 /** The operator's own pages (PRIVACY_URL / ACCESSIBILITY_URL from /api/v1/meta), read once at start-up. */

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- AI connection check for Ollama: classified errors, Settings → About card, startup probe, and
+  `GET`/`POST /api/v1/ai/check` (owner, once per 10 seconds per workspace).
+
 ## [0.16.0] - 2026-12-03
 
 Fixes and maintenance: workspace switcher, release safety, nightly restore from the UI, and SSH-signed

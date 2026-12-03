@@ -394,6 +394,17 @@ a minute on a normal PC; `AI_TIMEOUT_SECONDS` (default 60) is the limit per requ
 - A hosted service also works (`AI_API_KEY` is sent as a Bearer token), but then post text leaves your network.
 - Each person can send 10 requests a minute. Viewers do not see the assistant.
 
+<a id="ai-check"></a>
+
+### Checking the connection
+
+Owners see an **AI assistant** card under Settings → About. **Check connection** sends a fixed probe
+(“Reply with the word OK.”) to the server in `AI_BASE_URL` and shows a classified result (connected,
+unreachable, model not found, and so on). The same check runs once in the background when the API
+starts (`ai.check ok|failed` in the logs). Failures never include the API key or post text. External
+cloud providers (OpenRouter, OpenAI, …) are tracked in issue #115; this release documents Ollama as
+the supported local path.
+
 **Best times** next to the scheduling field need no AI: they come from your own post metrics (section 6 of the
 [user guide](GUIDE.md#6-metrics-and-reports)) and appear once a few posts have numbers.
 
