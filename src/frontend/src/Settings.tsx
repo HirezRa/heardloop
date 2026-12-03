@@ -53,6 +53,7 @@ import WebhookSettings from './WebhookSettings';
 import AppearanceSettings from './AppearanceSettings';
 import AboutSettings from './AboutSettings';
 import AudienceSettings from './AudienceSettings';
+import NightlyRestoreRow from './NightlyRestore';
 import RestoreCard from './RestoreBackup';
 import { NAV_EVENT, pushUrl, sectionUrl } from './nav';
 import { currentMembership } from './workspace';
@@ -654,6 +655,7 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
                     {s.encrypted ? ` · ${t.backup.encrypted}` : ''}
                     {' · '}
                     {t.backup.size(formatBytes(s.db_bytes + s.media_bytes))}
+                    <NightlyRestoreRow set={s} />
                   </li>
                 ))}
               </ul>

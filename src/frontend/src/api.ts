@@ -206,6 +206,21 @@ export interface NightlyBackupSet {
 export const listNightlyBackupSets = () =>
   request<{ sets: NightlyBackupSet[] }>('GET', '/api/v1/backup/nightly-sets');
 
+export const startNightlyRestore = (
+  setName: string,
+  body: {
+    current_password: string;
+    mfa_code: string;
+    confirm: string;
+    passphrase?: string;
+  },
+) =>
+  request<{ id: string }>(
+    'POST',
+    `/api/v1/backup/nightly-sets/${encodeURIComponent(setName)}/restore`,
+    body,
+  );
+
 export const startBackupExport = (body: {
   password: string;
   password_confirm: string;

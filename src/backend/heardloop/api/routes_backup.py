@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import uuid
 from datetime import UTC, datetime
 
@@ -24,6 +25,7 @@ from heardloop.auth.service import register_failure, revoke_other_sessions
 from heardloop.backup_export import (
     ExportJob,
     ExportRegistry,
+    alembic_revision,
     build_export_file,
     collect_export_inputs,
     database_size_bytes,
@@ -36,7 +38,16 @@ from heardloop.backup_export import (
     unowned_workspace_names,
     write_run_now_trigger,
 )
-from heardloop.backup_nightly import list_nightly_sets
+from heardloop.backup_nightly import NightlyError, list_nightly_sets, pack_nightly_bundle
+from heardloop.backup_restore import (
+    CONFIRM_WORDS,
+    RestoreContext,
+    RestoreJob,
+    RestoreRegistry,
+    persist_state,
+    run_restore,
+    upload_path,
+)
 from heardloop.config import get_settings
 from heardloop.models import User
 from heardloop.security.passwords import verify_password_async
@@ -98,6 +109,17 @@ class NightlySetOut(Strict):
 
 class NightlySetsOut(Strict):
     sets: list[NightlySetOut]
+
+
+class NightlyRestoreRequest(Strict):
+    current_password: str = Field(min_length=1, max_length=200)
+    mfa_code: str = Field(min_length=6, max_length=32)
+    confirm: str = Field(min_length=1, max_length=32)
+    passphrase: str | None = Field(default=None, max_length=500)
+
+
+class NightlyRestoreStarted(Strict):
+    id: uuid.UUID
 
 
 def _registry(request: Request) -> ExportRegistry:
@@ -166,6 +188,123 @@ async def nightly_sets(principal: CurrentPrincipal, db: Db) -> NightlySetsOut:
             for r in rows
         ]
     )
+
+
+def _restore_registry(request: Request) -> RestoreRegistry:
+    reg = getattr(request.app.state, "backup_restores", None)
+    if reg is None:
+        reg = RestoreRegistry()
+        request.app.state.backup_restores = reg
+    return reg
+
+
+@router.post("/nightly-sets/{set_name}/restore", status_code=status.HTTP_202_ACCEPTED)
+async def restore_nightly_set(
+    set_name: str,
+    body: NightlyRestoreRequest,
+    principal: CurrentPrincipal,
+    request: Request,
+    db: Db,
+) -> NightlyRestoreStarted:
+    """Pack a nightly set into a temporary ``.hlbackup`` and start the existing restore pipeline.
+
+    Passphrase (encrypted sets only) is checked before maintenance or any database change.
+    """
+    await _require_instance_owner(db, principal)
+    user_id = principal.user.id
+    if body.confirm.strip() not in CONFIRM_WORDS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "confirmation_required")
+    await _verify_account_password(db, user_id, body.current_password)
+    await confirm_second_factor(db, request, user_id, body.mfa_code)
+
+    settings = get_settings()
+    reg = _restore_registry(request)
+    async with reg.lock:
+        if reg.busy:
+            raise HTTPException(status.HTTP_409_CONFLICT, "restore_busy")
+
+        restore_id = uuid.uuid4()
+        dest = upload_path(settings, restore_id)
+        bundle_password = secrets.token_urlsafe(32)
+        revision = await alembic_revision(db)
+        db_bytes = await database_size_bytes(db)
+        _counts, _alembic, media_bytes = await collect_export_inputs(db, settings)
+        await db.rollback()  # packing can take a while; do not hold the connection
+
+        staging = staging_dir(settings)
+        if free_space(staging) < estimate_needed_bytes(db_bytes, media_bytes) + 64 * 1024 * 1024:
+            raise HTTPException(status.HTTP_507_INSUFFICIENT_STORAGE, "not_enough_space")
+
+        try:
+            summary = await asyncio.to_thread(
+                pack_nightly_bundle,
+                settings=settings,
+                set_name=set_name,
+                passphrase=body.passphrase,
+                dest=dest,
+                bundle_password=bundle_password,
+                token_key_b64=settings.token_key.get_secret_value(),
+                alembic_revision=revision,
+            )
+        except NightlyError as exc:
+            dest.unlink(missing_ok=True)
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST
+                if exc.code in {"bad_passphrase", "passphrase_required"}
+                else status.HTTP_404_NOT_FOUND
+                if exc.code == "not_found"
+                else status.HTTP_503_SERVICE_UNAVAILABLE
+                if exc.code == "restore_unavailable"
+                else status.HTTP_422_UNPROCESSABLE_CONTENT,
+                exc.code,
+            ) from None
+
+        incoming_media = int(int(summary["media_bytes"]) * 1.1) + 1024 * 1024
+        if free_space(settings.media_root) < incoming_media:
+            dest.unlink(missing_ok=True)
+            raise HTTPException(status.HTTP_507_INSUFFICIENT_STORAGE, "not_enough_space")
+
+        audit.record(
+            db,
+            action="backup.restore_started",
+            entity="backup",
+            entity_id=restore_id,
+            actor_id=user_id,
+            now=utcnow(),
+            ip_address=client_ip(request),
+            changes={"source": "nightly", "set_name": set_name},
+        )
+        await db.commit()
+
+        job = RestoreJob(
+            id=restore_id,
+            user_id=user_id,
+            path=dest,
+            size=dest.stat().st_size,
+            status="running",
+            step="maintenance",
+            verdict="ok",
+            summary=summary,  # type: ignore[arg-type]
+            key_differs=False,
+            bundle_password=bundle_password,
+        )
+        reg.jobs[restore_id] = job
+        persist_state(settings, job)
+        ctx = RestoreContext(
+            settings=settings,
+            job=job,
+            password=bundle_password,
+            engine=request.app.state.engine,
+            factory=request.app.state.session_factory,
+            running_key_b64=settings.token_key.get_secret_value(),
+            database_url=settings.database_url.get_secret_value(),
+            actor_id=user_id,
+            ip_address=client_ip(request),
+        )
+        task = asyncio.create_task(run_restore(ctx))
+        reg.tasks.add(task)
+        task.add_done_callback(reg.tasks.discard)
+    return NightlyRestoreStarted(id=restore_id)
 
 
 @router.post("/exports", status_code=status.HTTP_202_ACCEPTED)
