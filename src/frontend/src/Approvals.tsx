@@ -4,6 +4,7 @@ import { t } from './i18n';
 import { askText } from './dialogs';
 import { formatDateTime } from './dates';
 import { truncateCodePoints } from './textCut';
+import { currentMembership } from './workspace';
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -16,7 +17,7 @@ function errorText(err: unknown): string {
 
 /** Review queue: every post waiting for approval, oldest first. */
 export default function Approvals({ me, onOpenPost }: { me: Me; onOpenPost: (postId: string) => void }) {
-  const membership = me.memberships[0];
+  const membership = currentMembership(me);
   const wsId = membership?.workspace_id ?? '';
   const canApprove = membership?.role === 'owner' || membership?.role === 'approver';
   const [items, setItems] = useState<Post[]>([]);

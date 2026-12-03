@@ -220,6 +220,17 @@ h1, .page-title { font-size: var(--fs-2xl); line-height: var(--lh-heading); font
   gap: 16px;
 }
 .brand { font-weight: 700; font-size: var(--fs-xl); color: var(--accent-text); letter-spacing: -0.01em; }
+.workspace-switcher { display: block; margin-top: 2px; }
+.workspace-switcher select {
+  max-width: 100%;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
 .sidebar nav { display: flex; flex-direction: column; gap: 2px; }
 .icon { flex: none; display: block; }
 [dir="rtl"] .icon-dir { transform: scaleX(-1); }

@@ -5,6 +5,7 @@ import { LOCALE, t } from './i18n';
 import NotesDialog from './NotesDialog';
 import { notesAsNodes } from './notesText';
 import { aboutUpdateLines } from './updateStatus';
+import { currentMembership } from './workspace';
 
 const BUNDLE = __HEARDLOOP_BUNDLE_VERSION__;
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
@@ -27,7 +28,7 @@ export default function AboutSettings({
   version: AppVersion | null;
   onVersion: (v: AppVersion | null) => void;
 }) {
-  const isOwner = me.memberships[0]?.role === 'owner';
+  const isOwner = currentMembership(me)?.role === 'owner';
   const [info, setInfo] = useState<AppVersion | null>(version);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);

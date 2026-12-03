@@ -22,6 +22,7 @@ const en = {
     invalidCode: 'Wrong code. Try again.',
   },
   logout: 'Sign out',
+  workspaceSwitcher: 'Workspace',
   loading: 'Loading…',
   roles: { owner: 'Owner', editor: 'Editor', approver: 'Approver', viewer: 'Viewer' },
   settings: {
@@ -1278,6 +1279,7 @@ const he: Strings = {
     invalidCode: 'קוד שגוי. נסה שוב.',
   },
   logout: 'יציאה',
+  workspaceSwitcher: 'סביבת עבודה',
   loading: 'טוען…',
   roles: { owner: 'בעלים', editor: 'עורך', approver: 'מאשר', viewer: 'צופה' },
   settings: {

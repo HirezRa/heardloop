@@ -22,6 +22,7 @@ import { formatDate, formatDay } from './dates';
 import { replaceUrl, sectionUrl } from './nav';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
 import { truncateCodePoints } from './textCut';
+import { currentMembership } from './workspace';
 
 const STATUSES: CampaignStatus[] = ['planned', 'active', 'completed', 'archived'];
 const COLORS = ['#2563eb', '#16a34a', '#dc2626', '#9333ea', '#ea580c', '#0891b2', '#ca8a04', '#64748b'];
@@ -61,7 +62,7 @@ export default function Campaigns({
   onOpenPost: (postId: string) => void;
   onOpenAudiences?: () => void;
 }) {
-  const membership = me.memberships[0];
+  const membership = currentMembership(me);
   const wsId = membership?.workspace_id ?? '';
   const canWrite = membership?.role === 'owner' || membership?.role === 'editor' || membership?.role === 'approver';
 

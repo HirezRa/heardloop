@@ -13,6 +13,7 @@ import { askConfirm } from './dialogs';
 import { formatDate } from './dates';
 import { publishErrorReasonLabel } from './publishErrors';
 import { replaceUrl, sectionUrl } from './nav';
+import { currentMembership } from './workspace';
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -35,7 +36,7 @@ function readReturnMessage(): { ok?: string; error?: string; offerRetry?: boolea
 }
 
 export default function Accounts({ me }: { me: Me }) {
-  const membership = me.memberships[0];
+  const membership = currentMembership(me);
   const [accounts, setAccounts] = useState<LinkedInAccount[]>([]);
   const [msg, setMsg] = useState<{ ok?: string; error?: string; offerRetry?: boolean }>(() => readReturnMessage());
   const [busy, setBusy] = useState(false);
@@ -50,12 +51,13 @@ export default function Accounts({ me }: { me: Me }) {
   useEffect(load, [load]);
 
   if (!membership) return <p className="muted">{t.settings.noWorkspace}</p>;
+  const wsId = membership.workspace_id;
 
   async function connect() {
     setBusy(true);
     setMsg({});
     try {
-      const { authorization_url } = await startLinkedInConnect(membership.workspace_id);
+      const { authorization_url } = await startLinkedInConnect(wsId);
       if (!authorization_url.startsWith('https://www.linkedin.com/')) throw new Error('unexpected redirect');
       window.location.assign(authorization_url);
     } catch (err) {
@@ -68,7 +70,7 @@ export default function Accounts({ me }: { me: Me }) {
     if (!(await askConfirm(t.accounts.confirmDisconnect(acc.display_name), { danger: true }))) return;
     setMsg({});
     try {
-      await disconnectAccount(membership.workspace_id, acc.id);
+      await disconnectAccount(wsId, acc.id);
       setMsg({ ok: t.accounts.disconnected });
       load();
     } catch (err) {
@@ -80,7 +82,7 @@ export default function Accounts({ me }: { me: Me }) {
     setRetryBusy(acc.id);
     setMsg({});
     try {
-      const res = await retryFailedAccountPosts(membership.workspace_id, acc.id);
+      const res = await retryFailedAccountPosts(wsId, acc.id);
       setMsg({
         ok: t.accounts.retried(res.count, res.skipped_unapproved),
         offerRetry: false,

@@ -3,6 +3,7 @@ import { ApiError, getCalendar, schedulePost, type CalendarItem, type Me } from 
 import { LOCALE, t } from './i18n';
 import { formatDay } from './dates';
 import { displaySnippet } from './postText';
+import { currentMembership } from './workspace';
 
 type View = 'month' | 'week';
 
@@ -63,7 +64,7 @@ function errorText(err: unknown): string {
 }
 
 export default function Calendar({ me, onOpenPost }: { me: Me; onOpenPost: (postId: string) => void }) {
-  const wsId = me.memberships[0]?.workspace_id ?? '';
+  const wsId = currentMembership(me)?.workspace_id ?? '';
   const [view, setView] = useState<View>('month');
   const [timeZone, setTimeZone] = useState('UTC');
   const [anchor, setAnchor] = useState(() => new Date());

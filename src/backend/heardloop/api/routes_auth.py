@@ -61,12 +61,17 @@ async def _me(db: Db, user: User, csrf_token: str) -> MeOut:
             .order_by(Workspace.name)
         )
     ).all()
+    member_ids = {w.id for _m, w in rows}
+    prefs = _prefs_of(user)
+    if prefs.workspace_id is not None and prefs.workspace_id not in member_ids:
+        # Left that workspace: drop the stale choice so clients do not keep selecting it.
+        prefs = prefs.model_copy(update={"workspace_id": None})
     return MeOut(
         user=UserOut(id=user.id, email=user.email, display_name=user.display_name, locale=user.locale),
         memberships=[MembershipOut(workspace_id=w.id, workspace_name=w.name, role=m.role) for m, w in rows],
         csrf_token=csrf_token,
         mfa_enabled=user.mfa_enabled_at is not None,
-        ui_prefs=_prefs_of(user),
+        ui_prefs=prefs,
         ai_assist=get_settings().ai_configured,
         ai_host=get_settings().ai_host,
     )
@@ -80,16 +85,35 @@ def _prefs_of(user: User) -> UiPrefs:
         return UiPrefs()
 
 
+async def _member_workspace_ids(db: Db, user_id: object) -> set[uuid.UUID]:
+    rows = (
+        (await db.execute(select(Membership.workspace_id).where(Membership.user_id == user_id)))
+        .scalars()
+        .all()
+    )
+    return set(rows)
+
+
 @router.get("/me/preferences")
-async def get_preferences(principal: CurrentPrincipal) -> UiPrefs:
-    return _prefs_of(principal.user)
+async def get_preferences(principal: CurrentPrincipal, db: Db) -> UiPrefs:
+    prefs = _prefs_of(principal.user)
+    member_ids = await _member_workspace_ids(db, principal.user.id)
+    if prefs.workspace_id is not None and prefs.workspace_id not in member_ids:
+        return prefs.model_copy(update={"workspace_id": None})
+    return prefs
 
 
 @router.put("/me/preferences")
 async def set_preferences(body: UiPrefs, principal: CurrentPrincipal, db: Db) -> UiPrefs:
-    principal.user.ui_prefs = body.model_dump()
+    prefs = body
+    if prefs.workspace_id is not None and prefs.workspace_id not in await _member_workspace_ids(
+        db, principal.user.id
+    ):
+        # Not a membership (or left): ignore rather than 422 so Appearance saves still work.
+        prefs = prefs.model_copy(update={"workspace_id": None})
+    principal.user.ui_prefs = prefs.model_dump(mode="json")
     await db.commit()
-    return body
+    return prefs
 
 
 def set_session_cookie(response: Response, token: str, max_age: timedelta) -> None:

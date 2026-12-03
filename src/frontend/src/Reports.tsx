@@ -25,6 +25,7 @@ import { CreateFromExport, importErrorText } from './ImportExport';
 import { barTooFew, bucketMetric, type ReportBarMetric } from './reportBars';
 import { truncateCodePoints } from './textCut';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
+import { currentMembership } from './workspace';
 
 /** One file of a bulk import. `needs_post`: the post is not in Heardloop; waiting for the user's decision. */
 interface FileResult {
@@ -386,7 +387,7 @@ function Trend({ buckets }: { buckets: ReportBucket[] }) {
 }
 
 export default function Reports({ me, onOpenPost }: { me: Me; onOpenPost: (postId: string) => void }) {
-  const wsId = me.memberships[0]?.workspace_id ?? '';
+  const wsId = currentMembership(me)?.workspace_id ?? '';
   const [preset, setPreset] = useState('90');
   const [start, setStart] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
@@ -411,7 +412,7 @@ export default function Reports({ me, onOpenPost }: { me: Me; onOpenPost: (postI
   };
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
-  const role = me.memberships[0]?.role;
+  const role = currentMembership(me)?.role;
   const canWrite = role === 'owner' || role === 'editor' || role === 'approver';
   const [importOpen, setImportOpen] = useState(false);
   const [results, setResults] = useState<FileResult[]>([]);
