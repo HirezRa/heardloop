@@ -254,7 +254,9 @@ def _owner_failed_login_count() -> int:
         eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
         async with eng.connect() as conn:
             count = (
-                await conn.execute(text("SELECT failed_login_count FROM users WHERE email = 'owner@example.com'"))
+                await conn.execute(
+                    text("SELECT failed_login_count FROM users WHERE email = 'owner@example.com'")
+                )
             ).scalar_one()
         await eng.dispose()
         return int(count)
@@ -268,7 +270,7 @@ def test_run_now_rate_limits_within_ten_minutes(
     staging: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Cooldown is checked before password/MFA: same TOTP still yields 429; wrong password does not lock out."""
+    """Cooldown before password/MFA: same TOTP -> 429; wrong password does not lock out."""
     from heardloop import backup_export as be
 
     _make_instance_owner(world)
