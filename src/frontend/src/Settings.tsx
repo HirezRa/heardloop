@@ -59,7 +59,13 @@ const ROLES: Role[] = ['owner', 'editor', 'approver', 'viewer'];
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     const known = (t.errors as Record<string, string>)[err.detail];
-    if (known) return known;
+    if (known) {
+      const names = err.info?.workspaces;
+      if (err.detail === 'instance_owner_required' && Array.isArray(names) && names.length > 0) {
+        return t.backup.instanceOwnerMissing(names.map(String));
+      }
+      return known;
+    }
     if (err.status === 422) return t.errors.invalid;
   }
   return t.errors.generic;
@@ -357,6 +363,7 @@ function formatBytes(n: number): string {
 function BackupCard({ workspaceId }: { workspaceId: string }) {
   const [data, setData] = useState<BackupStatus | null>(null);
   const [instanceOwner, setInstanceOwner] = useState(false);
+  const [unownedWorkspaces, setUnownedWorkspaces] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [runMsg, setRunMsg] = useState('');
   const [runBusy, setRunBusy] = useState(false);
@@ -380,8 +387,14 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
   useEffect(() => {
     reloadStatus();
     getBackupCapabilities()
-      .then((c) => setInstanceOwner(c.instance_owner))
-      .catch(() => setInstanceOwner(false));
+      .then((c) => {
+        setInstanceOwner(c.instance_owner);
+        setUnownedWorkspaces(c.unowned_workspaces ?? []);
+      })
+      .catch(() => {
+        setInstanceOwner(false);
+        setUnownedWorkspaces([]);
+      });
   }, [reloadStatus]);
 
   useEffect(() => {
@@ -445,6 +458,22 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
     setRunMsg(t.backup.runNowTimeout);
   }
 
+  async function openRunNowStepUp() {
+    setRunMsg('');
+    try {
+      const caps = await getBackupCapabilities();
+      setInstanceOwner(caps.instance_owner);
+      setUnownedWorkspaces(caps.unowned_workspaces ?? []);
+      if (caps.recently_requested) {
+        setRunMsg(t.errors.backup_recently_requested);
+        return;
+      }
+    } catch {
+      /* still offer step-up; server enforces the cooldown */
+    }
+    setRunStepUp(true);
+  }
+
   async function confirmRunNow(accountPassword: string, code: string): Promise<string | null> {
     setRunBusy(true);
     setRunMsg('');
@@ -457,6 +486,11 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
       return null;
     } catch (err) {
       setRunBusy(false);
+      if (err instanceof ApiError && err.detail === 'backup_recently_requested') {
+        setRunStepUp(false);
+        setRunMsg(t.errors.backup_recently_requested);
+        return null;
+      }
       return errorText(err);
     }
   }
@@ -507,12 +541,18 @@ function BackupCard({ workspaceId }: { workspaceId: string }) {
       )}
       {error && <p className="error" role="alert">{error}</p>}
 
-      {!instanceOwner && <p className="muted small">{t.backup.instanceOwnerOnly}</p>}
+      {!instanceOwner && (
+        <p className="muted small">
+          {unownedWorkspaces.length > 0
+            ? t.backup.instanceOwnerMissing(unownedWorkspaces)
+            : t.backup.instanceOwnerOnly}
+        </p>
+      )}
 
       {instanceOwner && (
         <>
           <p className="muted small">{t.backup.runNowHint}</p>
-          <button type="button" className="button secondary" disabled={runBusy} onClick={() => setRunStepUp(true)}>
+          <button type="button" className="button secondary" disabled={runBusy} onClick={() => void openRunNowStepUp()}>
             {t.backup.runNow}
           </button>
           {runMsg && <p className="muted small">{runMsg}</p>}

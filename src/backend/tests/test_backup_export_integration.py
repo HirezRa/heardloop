@@ -21,6 +21,7 @@ from tests.test_auth_integration import (  # noqa: F401
     HDR,
     PASSWORD,
     World,
+    _last_step,
     login,
     next_totp,
     world,
@@ -179,7 +180,9 @@ def test_non_instance_owner_forbidden(client: TestClient, world: World) -> None:
     _ = world
     h = _owner_headers(client)
     caps = client.get("/api/v1/backup/capabilities", headers=h)
-    assert caps.json()["instance_owner"] is False
+    body = caps.json()
+    assert body["instance_owner"] is False
+    assert "Other" in body.get("unowned_workspaces", [])
     res = client.post(
         "/api/v1/backup/exports",
         json={
@@ -191,7 +194,34 @@ def test_non_instance_owner_forbidden(client: TestClient, world: World) -> None:
         headers=h,
     )
     assert res.status_code == 403
-    assert res.json()["detail"] == "instance_owner_required"
+    detail = res.json()["detail"]
+    assert isinstance(detail, dict)
+    assert detail.get("code") == "instance_owner_required"
+    assert "Other" in detail.get("workspaces", [])
+
+
+def test_orphan_workspace_does_not_block_instance_owner(client: TestClient, world: World) -> None:  # noqa: F811
+    """A workspace with zero memberships must not deny instance-owner powers."""
+    _make_instance_owner(world)
+
+    async def _add_orphan() -> None:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO workspaces (id, name, time_zone, require_approval, created_at,"
+                    " weekly_digest, webhook_include_text)"
+                    " VALUES (gen_random_uuid(), 'Orphan', 'UTC', false, NOW(), true, false)"
+                )
+            )
+        await eng.dispose()
+
+    asyncio.run(_add_orphan())
+    h = _owner_headers(client)
+    caps = client.get("/api/v1/backup/capabilities", headers=h)
+    assert caps.status_code == 200
+    assert caps.json()["instance_owner"] is True
+    assert caps.json().get("unowned_workspaces") == []
 
 
 @pytestmark_pg
@@ -247,3 +277,97 @@ def test_run_now_writes_trigger(client: TestClient, world: World, staging: Path)
     )
     assert res.status_code == 200, res.text
     assert (staging / "run-backup-now").is_file()
+
+
+def _owner_failed_login_count() -> int:
+    async def _run() -> int:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.connect() as conn:
+            count = (
+                await conn.execute(
+                    text("SELECT failed_login_count FROM users WHERE email = 'owner@example.com'")
+                )
+            ).scalar_one()
+        await eng.dispose()
+        return int(count)
+
+    return asyncio.run(_run())
+
+
+def _fresh_owner_totp() -> str:
+    """Current-window code after clearing replay (login + earlier step-up already used ±1)."""
+
+    async def _clear() -> None:
+        eng = create_async_engine(os.environ["TEST_DATABASE_URL"])
+        async with eng.begin() as conn:
+            await conn.execute(
+                text("UPDATE users SET mfa_last_used_step = NULL WHERE email = 'owner@example.com'")
+            )
+        await eng.dispose()
+
+    asyncio.run(_clear())
+    _last_step.pop("owner@example.com", None)
+    return next_totp("owner@example.com")
+
+
+def test_run_now_rate_limits_within_ten_minutes(
+    client: TestClient,
+    world: World,  # noqa: F811
+    staging: Path,
+) -> None:
+    """Cooldown before password/MFA: same TOTP -> 429; wrong password does not lock out."""
+    from heardloop import backup_export as be
+
+    _make_instance_owner(world)
+    h = _owner_headers(client)
+    code = next_totp("owner@example.com")
+    first = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": code},
+        headers=h,
+    )
+    assert first.status_code == 200, first.text
+
+    # Same code again within the window: rate limit must win (proves check is before MFA).
+    second = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": code},
+        headers=h,
+    )
+    assert second.status_code == 429, second.text
+    assert second.json()["detail"] == "backup_recently_requested"
+    assert client.get("/api/v1/backup/capabilities", headers=h).json()["recently_requested"] is True
+
+    before_failures = _owner_failed_login_count()
+    wrong_pw = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": "not-the-password", "mfa_code": code},
+        headers=h,
+    )
+    assert wrong_pw.status_code == 429, wrong_pw.text
+    assert wrong_pw.json()["detail"] == "backup_recently_requested"
+    assert _owner_failed_login_count() == before_failures
+
+    # After the window (age the trigger mtime): a fresh TOTP succeeds.
+    path = staging / "run-backup-now"
+    old = time.time() - (be.TRIGGER_MIN_INTERVAL_SEC + 30)
+    os.utime(path, (old, old))
+    third = client.post(
+        "/api/v1/backup/run-now",
+        json={"current_password": PASSWORD, "mfa_code": _fresh_owner_totp()},
+        headers=h,
+    )
+    assert third.status_code == 200, third.text
+
+
+def test_trigger_recently_requested_uses_mtime(staging: Path) -> None:
+    from heardloop import backup_export as be
+    from heardloop.config import get_settings
+
+    settings = get_settings()
+    path = staging / "run-backup-now"
+    path.write_text("1\n", encoding="ascii")
+    assert be.trigger_recently_requested(settings) is True
+    old = time.time() - (be.TRIGGER_MIN_INTERVAL_SEC + 30)
+    os.utime(path, (old, old))
+    assert be.trigger_recently_requested(settings) is False

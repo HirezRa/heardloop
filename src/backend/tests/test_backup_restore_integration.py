@@ -511,7 +511,11 @@ def test_upload_rules_and_access(
     # Not an instance owner: 403 on every restore route.
     h = owner_headers(client)
     res = client.post("/api/v1/backup/restores", content=b"HLBK\x01" + b"x" * 100, headers={**h, **OCTET})
-    assert res.status_code == 403 and res.json()["detail"] == "instance_owner_required"
+    assert res.status_code == 403
+    detail = res.json()["detail"]
+    assert detail == "instance_owner_required" or (
+        isinstance(detail, dict) and detail.get("code") == "instance_owner_required"
+    )
 
     _make_instance_owner(world)
     bad = client.post(

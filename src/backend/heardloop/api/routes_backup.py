@@ -32,7 +32,8 @@ from heardloop.backup_export import (
     libpq_url,
     staging_dir,
     sweep_expired,
-    user_owns_every_workspace,
+    trigger_recently_requested,
+    unowned_workspace_names,
     write_run_now_trigger,
 )
 from heardloop.config import get_settings
@@ -80,6 +81,8 @@ class BackupRunNowOut(Strict):
 
 class BackupCapabilitiesOut(Strict):
     instance_owner: bool
+    recently_requested: bool = False
+    unowned_workspaces: list[str] = Field(default_factory=list)
 
 
 def _registry(request: Request) -> ExportRegistry:
@@ -93,8 +96,12 @@ def _registry(request: Request) -> ExportRegistry:
 async def _require_instance_owner(db: Db, principal: CurrentPrincipal) -> None:
     if principal.user.mfa_enabled_at is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "mfa_required")
-    if not await user_owns_every_workspace(db, principal.user.id):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "instance_owner_required")
+    missing = await unowned_workspace_names(db, principal.user.id)
+    if missing:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            {"code": "instance_owner_required", "workspaces": missing},
+        )
 
 
 async def _verify_account_password(db: Db, user_id: object, password: str) -> User:
@@ -116,7 +123,13 @@ async def _verify_account_password(db: Db, user_id: object, password: str) -> Us
 
 @router.get("/capabilities")
 async def capabilities(principal: CurrentPrincipal, db: Db) -> BackupCapabilitiesOut:
-    return BackupCapabilitiesOut(instance_owner=await user_owns_every_workspace(db, principal.user.id))
+    settings = get_settings()
+    missing = await unowned_workspace_names(db, principal.user.id)
+    return BackupCapabilitiesOut(
+        instance_owner=not missing,
+        unowned_workspaces=missing,
+        recently_requested=await asyncio.to_thread(trigger_recently_requested, settings),
+    )
 
 
 @router.post("/exports", status_code=status.HTTP_202_ACCEPTED)
@@ -261,10 +274,13 @@ async def run_now(
     db: Db,
 ) -> BackupRunNowOut:
     await _require_instance_owner(db, principal)
+    # Rate limit before password/MFA so a cooldown does not burn a TOTP or lockout count.
+    settings = get_settings()
+    if await asyncio.to_thread(trigger_recently_requested, settings):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "backup_recently_requested")
     await _verify_account_password(db, principal.user.id, body.current_password)
     await confirm_second_factor(db, request, principal.user.id, body.mfa_code)
 
-    settings = get_settings()
     await asyncio.to_thread(write_run_now_trigger, settings)
     audit.record(
         db,

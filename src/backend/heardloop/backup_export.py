@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ from heardloop.version import app_version
 log = logging.getLogger("heardloop.backup_export")
 
 TRIGGER_NAME = "run-backup-now"
+TRIGGER_MIN_INTERVAL_SEC = 600  # API 429 + backup service rate limit
 EXPORT_TTL_SECONDS = 3600
 _PG_DUMP_ARGS = ("--format=custom", "--compress=6", "--no-owner", "--no-privileges")
 _VERSION_RE = re.compile(r"(\d+)\.")
@@ -146,11 +148,17 @@ async def row_counts(session: AsyncSession) -> dict[str, int]:
     }
 
 
-async def user_owns_every_workspace(session: AsyncSession, user_id: uuid.UUID) -> bool:
-    """True when the user is an owner of every workspace (vacuous if there are none)."""
-    workspace_ids = set((await session.execute(select(Workspace.id))).scalars().all())
-    if not workspace_ids:
-        return True
+async def membered_workspace_ids(session: AsyncSession) -> set[uuid.UUID]:
+    """Workspace ids that have at least one membership. Empty workspaces belong to nobody."""
+    rows = (await session.execute(select(Membership.workspace_id).distinct())).scalars().all()
+    return set(rows)
+
+
+async def unowned_workspace_names(session: AsyncSession, user_id: uuid.UUID) -> list[str]:
+    """Names of membered workspaces the user does not own (sorted). Used in 403 / UI copy."""
+    membered = await membered_workspace_ids(session)
+    if not membered:
+        return []
     owned = set(
         (
             await session.execute(
@@ -162,7 +170,20 @@ async def user_owns_every_workspace(session: AsyncSession, user_id: uuid.UUID) -
         .scalars()
         .all()
     )
-    return workspace_ids <= owned
+    missing = membered - owned
+    if not missing:
+        return []
+    stmt = select(Workspace.name).where(Workspace.id.in_(missing)).order_by(Workspace.name)
+    names = (await session.execute(stmt)).scalars().all()
+    return list(names)
+
+
+async def user_owns_every_workspace(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    """True when the user owns every workspace that has members (vacuous if there are none).
+
+    Workspaces with zero memberships are ignored: they block nobody and still appear in backups.
+    """
+    return not await unowned_workspace_names(session, user_id)
 
 
 def _pg_env(dsn: str) -> dict[str, str]:
@@ -355,20 +376,28 @@ def sweep_expired(registry: ExportRegistry, settings: Settings, now: datetime | 
             registry.jobs.pop(job.id, None)
 
 
+def trigger_recently_requested(settings: Settings, *, now: float | None = None) -> bool:
+    """True when the trigger file's mtime is newer than ``TRIGGER_MIN_INTERVAL_SEC`` ago."""
+    path = trigger_path(settings)
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return False
+    clock = time.time() if now is None else now
+    return (clock - mtime) < TRIGGER_MIN_INTERVAL_SEC
+
+
 def write_run_now_trigger(settings: Settings) -> None:
-    """Write a pending trigger (``1``). Staging is mode 1777 (sticky), so the backup service
-    cannot unlink another uid's file; it marks the trigger consumed by overwriting (mode 0666).
+    """(Re)write the trigger so its mtime changes. The backup service never mutates this file;
+    it tracks the last handled mtime under ``/backups/.last-trigger`` (owned by uid 70).
     """
     path = trigger_path(settings)
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file():
-        try:
-            if path.read_text(encoding="ascii").strip() == "1":
-                return  # already pending
-        except OSError:
-            pass
     fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o666)
     try:
         os.write(fd, b"1\n")
     finally:
         os.close(fd)
+    # Ensure mtime advances even on filesystems with coarse resolution.
+    now = time.time()
+    os.utime(path, (now, now))

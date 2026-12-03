@@ -190,32 +190,86 @@ docker stop -t 5 hl-smoke-loop >/dev/null
 [ "$(docker inspect -f '{{.State.ExitCode}}' hl-smoke-loop)" = "0" ] || fail "scheduler did not exit 0 on TERM"
 docker rm hl-smoke-loop >/dev/null
 
-# ---- 6. run-backup-now trigger file ----
-step "trigger file runs one backup from service mode"
+# ---- 6. run-backup-now trigger file (API uid 10001, sticky staging) ----
+# Count nightly sets (manifest sidecars), not latest.json alone.
+count_sets() { # count_sets <backups dir>
+  find "$1" -maxdepth 1 -type f -name 'heardloop-*.json' ! -name 'latest.json' 2>/dev/null | wc -l | tr -d ' '
+}
+
+drop_trigger_as_api() { # drop_trigger_as_api <staging dir on host>
+  # Match production: api writes as uid 10001 into a 1777 sticky staging volume.
+  chmod 1777 "$1"
+  docker run --rm --user 10001:10001 --entrypoint sh \
+    -v "$1:/data/staging" "$IMG" -c 'printf "1\n" > /data/staging/run-backup-now' \
+    || fail "could not create trigger as uid 10001"
+}
+
+step "trigger file runs exactly one backup (api uid, sticky staging)"
 trig_backups="$(new_dir trig_backups)"
 trig_staging="$(new_dir trig_staging)"
+chmod 1777 "$trig_staging"
 docker run -d --name hl-smoke-trig --network "$NET" "${hardening[@]}" "${env_flags[@]}" -e BACKUP_HOUR_UTC=03 \
   -v "$trig_backups:/backups" -v "$media:/data/media:ro" -v "$trig_staging:/data/staging" "$IMG" >/dev/null
 sleep 2
-# Drop the trigger the API would write (empty or "1"); the scheduler wakes every 30s.
-printf '1\n' >"$trig_staging/run-backup-now"
-chmod 666 "$trig_staging/run-backup-now" || true
-# Wait up to ~90s for the backup to finish.
+drop_trigger_as_api "$trig_staging"
+# Wait up to ~90s for the first set.
 ok=0
 for _ in 1 2 3 4 5 6; do
   sleep 15
-  if [ -f "$trig_backups/latest.json" ] && grep -q '"status": "ok"' "$trig_backups/latest.json"; then
+  if [ "$(count_sets "$trig_backups")" -ge 1 ] \
+    && [ -f "$trig_backups/latest.json" ] && grep -q '"status": "ok"' "$trig_backups/latest.json"; then
     ok=1
     break
   fi
 done
 docker logs hl-smoke-trig 2>&1 | grep -q '"event":"backup.trigger_received"' || fail "trigger was not noticed"
 [ "$ok" = "1" ] || fail "trigger did not produce an ok latest.json"
-# Sticky staging: the trigger is marked consumed (not necessarily unlinked).
-if [ -f "$trig_staging/run-backup-now" ] && grep -q '^1' "$trig_staging/run-backup-now"; then
-  fail "trigger is still pending"
-fi
+sets_after_one="$(count_sets "$trig_backups")"
+[ "$sets_after_one" = "1" ] || fail "expected exactly one set after first trigger, got $sets_after_one"
+# No further set in the next ~70s (trigger file still present; must not loop).
+sleep 70
+sets_later="$(count_sets "$trig_backups")"
+[ "$sets_later" = "1" ] || fail "trigger looped: expected 1 set after wait, got $sets_later"
 docker stop -t 5 hl-smoke-trig >/dev/null
 docker rm hl-smoke-trig >/dev/null
+
+step "second trigger within 10 minutes is ignored"
+trig2_backups="$(new_dir trig2_backups)"
+trig2_staging="$(new_dir trig2_staging)"
+chmod 1777 "$trig2_staging"
+docker run -d --name hl-smoke-trig2 --network "$NET" "${hardening[@]}" "${env_flags[@]}" -e BACKUP_HOUR_UTC=03 \
+  -v "$trig2_backups:/backups" -v "$media:/data/media:ro" -v "$trig2_staging:/data/staging" "$IMG" >/dev/null
+sleep 2
+drop_trigger_as_api "$trig2_staging"
+ok=0
+for _ in 1 2 3 4 5 6; do
+  sleep 15
+  if [ "$(count_sets "$trig2_backups")" -ge 1 ]; then ok=1; break; fi
+done
+[ "$ok" = "1" ] || fail "first trigger on trig2 did not produce a set"
+# Bump mtime again (same as another Back up now); must log ignored, no second set.
+sleep 2
+drop_trigger_as_api "$trig2_staging"
+sleep 45
+docker logs hl-smoke-trig2 2>&1 | grep -q '"event":"backup.trigger_ignored"' \
+  || fail "expected backup.trigger_ignored for second trigger within 10 minutes"
+[ "$(count_sets "$trig2_backups")" = "1" ] || fail "rate limit failed: a second set appeared"
+docker stop -t 5 hl-smoke-trig2 >/dev/null
+docker rm hl-smoke-trig2 >/dev/null
+
+step "stale trigger at service start does not run"
+stale_backups="$(new_dir stale_backups)"
+stale_staging="$(new_dir stale_staging)"
+chmod 1777 "$stale_staging"
+# Pre-seed a v0.15.0-style trigger before the service starts (content "1", already present).
+drop_trigger_as_api "$stale_staging"
+docker run -d --name hl-smoke-stale --network "$NET" "${hardening[@]}" "${env_flags[@]}" -e BACKUP_HOUR_UTC=03 \
+  -v "$stale_backups:/backups" -v "$media:/data/media:ro" -v "$stale_staging:/data/staging" "$IMG" >/dev/null
+sleep 45
+docker logs hl-smoke-stale 2>&1 | grep -q '"event":"backup.trigger_received"' \
+  && fail "stale trigger at start caused a run"
+[ "$(count_sets "$stale_backups")" = "0" ] || fail "stale trigger produced a set"
+docker stop -t 5 hl-smoke-stale >/dev/null
+docker rm hl-smoke-stale >/dev/null
 
 echo "backup smoke test passed"

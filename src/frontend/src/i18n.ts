@@ -438,6 +438,8 @@ const en = {
     invalid_code: 'Wrong code.',
     invalid_password: 'Wrong password.',
     instance_owner_required: 'Only a user who owns every workspace on this installation can do this.',
+    backup_recently_requested:
+      'A backup was already requested in the last few minutes. Try again in a few minutes.',
     not_a_backup: 'This is not a Heardloop backup file.',
     not_enough_space: 'Not enough free disk space on the server for this.',
     restore_busy: 'A restore is already running or was just started.',
@@ -697,6 +699,8 @@ const en = {
     loadFailed: 'Could not load the backup status.',
     instanceOwnerOnly:
       'Full backup download, restore and Back up now are only available to a user who owns every workspace on this instance.',
+    instanceOwnerMissing: (names: string[]) =>
+      `You must own every workspace on this instance. Missing ownership: ${names.join(', ')}.`,
     downloadTitle: 'Download full backup',
     downloadHint:
       'One file with all data, images and settings. You can restore from it on another computer too.',
@@ -1689,6 +1693,7 @@ const he: Strings = {
     invalid_code: 'קוד שגוי.',
     invalid_password: 'סיסמה שגויה.',
     instance_owner_required: 'רק משתמש שהוא בעלים של כל סביבות העבודה בהתקנה הזו יכול לעשות זאת.',
+    backup_recently_requested: 'כבר התבקש גיבוי בדקות האחרונות. נסו שוב בעוד כמה דקות.',
     not_a_backup: 'זה לא קובץ גיבוי של Heardloop.',
     not_enough_space: 'אין מספיק מקום פנוי בדיסק של השרת לפעולה הזו.',
     restore_busy: 'שחזור כבר רץ או התחיל זה עתה.',
@@ -1948,6 +1953,8 @@ const he: Strings = {
     loadFailed: 'לא ניתן לטעון את מצב הגיבוי.',
     instanceOwnerOnly:
       'הורדת גיבוי מלא, שחזור ו«גיבוי עכשיו» זמינים רק למשתמש שהוא בעלים של כל סביבות העבודה בהתקנה הזו.',
+    instanceOwnerMissing: (names: string[]) =>
+      `יש להיות בעלים של כל סביבות העבודה בהתקנה. חסרה בעלות על: ${names.join(', ')}.`,
     downloadTitle: 'הורדת גיבוי מלא',
     downloadHint: 'קובץ אחד עם כל הנתונים, התמונות וההגדרות. אפשר לשחזר ממנו גם במחשב אחר.',
     password: 'סיסמת הגיבוי',

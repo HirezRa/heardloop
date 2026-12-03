@@ -268,7 +268,10 @@ Most owners never need the terminal. Open **Settings → Workspace → Backup an
   **Green**: succeeded less than 36 hours ago. **Amber**: 36 hours old or older. **Red**: the last run failed
   (reason shown). Owners get one notification a day while it stays amber or red.
 - **Back up now.** Starts the same nightly backup into the backup folder on this machine. Only a user who owns
-  **every** workspace, with two-step verification on.
+  **every** workspace, with two-step verification on. At most once every ten minutes.
+  If you used **Back up now** on **v0.15.0**, after updating check `BACKUP_DIR` for many sets from that day and
+  delete the extras. To stop the loop on v0.15.0 without updating:
+  `docker compose exec api rm -f /data/staging/run-backup-now`.
 - **Download full backup.** Creates one encrypted `.hlbackup` file (database, media, settings and
   `HEARDLOOP_TOKEN_KEY`) protected by a password you choose. Without that password the file cannot be opened.
   Keep the file and the password safe and separate. Account password + two-step code are required to start.
