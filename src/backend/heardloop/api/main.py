@@ -1,5 +1,7 @@
 """HTTP API. Run: uvicorn heardloop.api.main:app"""
 
+import asyncio
+import contextlib
 import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -11,7 +13,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from heardloop.ai_assist import run_startup_check
 from heardloop.api import (
+    routes_ai,
     routes_audiences,
     routes_auth,
     routes_backup,
@@ -76,7 +80,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log.info("API started", extra={"environment": settings.environment})
     for warning in settings.config_warnings():
         log.warning("Unsafe setting for a server", extra={"warning": warning})
+    # AI connection check must not delay readiness; failures are logged only.
+    ai_check_task = asyncio.create_task(run_startup_check(app.state.http, settings))
     yield
+    ai_check_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await ai_check_task
     await app.state.http.aclose()
     await app.state.preview_http.aclose()
     await engine.dispose()
@@ -163,6 +172,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_settings_transfer.router)
     app.include_router(routes_backup.router)
     app.include_router(routes_backup_restore.router)
+    app.include_router(routes_ai.router)
     app.include_router(routes_linkedin.router)
     app.include_router(routes_posts.router)
     app.include_router(routes_templates.router)

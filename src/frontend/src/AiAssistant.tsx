@@ -20,8 +20,11 @@ function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 429) return t.ai.tooMany;
     if (err.detail === 'ai_not_configured') return t.ai.notConfigured;
-    if (err.detail === 'ai_failed:timeout') return t.ai.timeout;
-    if (err.detail.startsWith('ai_failed:')) return t.ai.failed;
+    if (err.detail.startsWith('ai_failed:')) {
+      const code = err.detail.slice('ai_failed:'.length);
+      const mapped = (t.ai.codes as Record<string, string>)[code];
+      return mapped ?? t.ai.failed;
+    }
   }
   return t.errors.generic;
 }

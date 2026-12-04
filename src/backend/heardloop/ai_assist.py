@@ -25,14 +25,19 @@ log = logging.getLogger("heardloop.ai")
 MAX_INPUT_CHARS = 3000  # LinkedIn commentary limit; the editor never holds more
 MAX_OUTPUT_CHARS = 3000
 MAX_RESPONSE_BYTES = 256 * 1024
+MAX_ERROR_BODY_BYTES = 2 * 1024
+MAX_DETAIL_CHARS = 200
 MAX_TOKENS = 1200
 MAX_HASHTAGS = 5
+CHECK_PROMPT = "Reply with the word OK."
 
 _CONTROL_KEEP_NEWLINE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
+_CONTROL_ALL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 _HASHTAG = re.compile(r"#([^\W_][\w\u0591-\u05C7\u0300-\u036F]{0,63})", re.UNICODE)
 _FENCE = re.compile(r"^```[a-zA-Z]*\n(.*?)\n```$", re.DOTALL)
 _FENCE_TAG_OPEN = re.compile(r"\A<<<[0-9a-f]{8}\n?")
 _FENCE_TAG_CLOSE = re.compile(r"\n?[0-9a-f]{8}>>>\Z")
+_WHITESPACE = re.compile(r"\s+")
 
 
 class AssistAction(StrEnum):
@@ -92,17 +97,34 @@ _TONES: dict[AssistTone, str] = {
 
 
 class AssistError(Exception):
-    """`code` is stable and safe to show: not_configured, timeout, unavailable, bad_response, empty."""
+    """`code` is stable and safe to show (never the key, prompt or post text).
 
-    def __init__(self, code: str) -> None:
+    Classified provider failures: auth, not_found, bad_request, rate_limited, provider_error,
+    unreachable, timeout, bad_response. Also not_configured and empty.
+    """
+
+    def __init__(self, code: str, *, detail: str | None = None, http_status: int | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.detail = detail
+        self.http_status = http_status
 
 
 @dataclass(frozen=True, slots=True)
 class AssistResult:
     text: str | None
     hashtags: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectionCheck:
+    ok: bool
+    code: str | None
+    host: str | None
+    model: str | None
+    http_status: int | None
+    latency_ms: int | None
+    detail: str | None
 
 
 def build_messages(action: AssistAction, text: str, tone: AssistTone | None) -> list[dict[str, str]]:
@@ -147,49 +169,94 @@ def parse_hashtags(raw: str) -> list[str]:
     return out
 
 
-def _endpoint(settings: Settings) -> str:
-    return settings.ai_base_url.rstrip("/") + "/chat/completions"
+def build_request(
+    settings: Settings, messages: list[dict[str, str]]
+) -> tuple[str, dict[str, str], dict[str, object]]:
+    """URL, headers and JSON body for one `/chat/completions` call (Ollama / OpenAI-compatible).
 
-
-async def _read_capped(response: httpx.Response) -> bytes:
-    chunks: list[bytes] = []
-    size = 0
-    async for chunk in response.aiter_bytes():
-        size += len(chunk)
-        if size > MAX_RESPONSE_BYTES:
-            raise AssistError("bad_response")
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
-async def _complete(http: httpx.AsyncClient, settings: Settings, messages: list[dict[str, str]]) -> str:
+    Extracted so a later provider (#115) can swap the shape without rewriting the HTTP client.
+    """
+    url = settings.ai_base_url.rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     key = settings.ai_api_key.get_secret_value()
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    payload = {
+    payload: dict[str, object] = {
         "model": settings.ai_model,
         "messages": messages,
         "temperature": 0.4,
         "max_tokens": MAX_TOKENS,
         "stream": False,
     }
+    return url, headers, payload
+
+
+def classify_http_status(status_code: int) -> str:
+    if status_code in (401, 403):
+        return "auth"
+    if status_code == 404:
+        return "not_found"
+    if status_code in (400, 422):
+        return "bad_request"
+    if status_code == 429:
+        return "rate_limited"
+    if status_code >= 500:
+        return "provider_error"
+    return "provider_error"
+
+
+def sanitize_detail(raw: bytes | str, *, api_key: str = "") -> str | None:
+    """At most 200 chars of provider error text; never the API key. Safe for logs and the UI."""
+    if isinstance(raw, bytes):
+        text = raw[:MAX_ERROR_BODY_BYTES].decode("utf-8", errors="replace")
+    else:
+        text = raw[:MAX_ERROR_BODY_BYTES]
+    text = _CONTROL_ALL.sub(" ", text)
+    text = _WHITESPACE.sub(" ", text).strip()
+    if not text:
+        return None
+    if api_key and api_key in text:
+        text = text.replace(api_key, "[redacted]")
+    return text[:MAX_DETAIL_CHARS] or None
+
+
+async def _read_capped(response: httpx.Response, *, limit: int = MAX_RESPONSE_BYTES) -> bytes:
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > limit:
+            raise AssistError("bad_response")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _complete(http: httpx.AsyncClient, settings: Settings, messages: list[dict[str, str]]) -> str:
+    url, headers, payload = build_request(settings, messages)
+    key = settings.ai_api_key.get_secret_value()
     try:
         async with http.stream(
             "POST",
-            _endpoint(settings),
+            url,
             json=payload,
             headers=headers,
             timeout=httpx.Timeout(settings.ai_timeout_seconds, connect=10.0),
             follow_redirects=False,
         ) as response:
             if response.status_code != 200:
-                raise AssistError("unavailable")
+                err_body = await _read_capped(response, limit=MAX_ERROR_BODY_BYTES)
+                raise AssistError(
+                    classify_http_status(response.status_code),
+                    detail=sanitize_detail(err_body, api_key=key),
+                    http_status=response.status_code,
+                )
             body = await _read_capped(response)
+    except AssistError:
+        raise
     except httpx.TimeoutException:
         raise AssistError("timeout") from None
     except httpx.HTTPError:
-        raise AssistError("unavailable") from None
+        raise AssistError("unreachable") from None
     try:
         data = json.loads(body)
         content = data["choices"][0]["message"]["content"]
@@ -198,6 +265,93 @@ async def _complete(http: httpx.AsyncClient, settings: Settings, messages: list[
     if not isinstance(content, str):
         raise AssistError("bad_response")
     return content
+
+
+async def check_connection(http: httpx.AsyncClient, settings: Settings) -> ConnectionCheck:
+    """One cheap request with a fixed prompt. Never logs or returns the key, prompt or post text."""
+    host = settings.ai_host
+    model = settings.ai_model or None
+    if not settings.ai_configured:
+        return ConnectionCheck(
+            ok=False,
+            code="not_configured",
+            host=host,
+            model=model,
+            http_status=None,
+            latency_ms=None,
+            detail=None,
+        )
+    started = time.monotonic()
+    try:
+        raw = await asyncio.wait_for(
+            _complete(http, settings, [{"role": "user", "content": CHECK_PROMPT}]),
+            timeout=settings.ai_timeout_seconds + 5,
+        )
+    except TimeoutError:
+        return ConnectionCheck(
+            ok=False,
+            code="timeout",
+            host=host,
+            model=model,
+            http_status=None,
+            latency_ms=int((time.monotonic() - started) * 1000),
+            detail=None,
+        )
+    except AssistError as exc:
+        return ConnectionCheck(
+            ok=False,
+            code=exc.code,
+            host=host,
+            model=model,
+            http_status=exc.http_status,
+            latency_ms=int((time.monotonic() - started) * 1000),
+            detail=exc.detail,
+        )
+    latency = int((time.monotonic() - started) * 1000)
+    if not raw.strip():
+        return ConnectionCheck(
+            ok=False,
+            code="bad_response",
+            host=host,
+            model=model,
+            http_status=200,
+            latency_ms=latency,
+            detail=None,
+        )
+    return ConnectionCheck(
+        ok=True,
+        code=None,
+        host=host,
+        model=model,
+        http_status=200,
+        latency_ms=latency,
+        detail=None,
+    )
+
+
+async def run_startup_check(http: httpx.AsyncClient, settings: Settings) -> None:
+    """Background: log one line; must not raise into the lifespan."""
+    try:
+        result = await check_connection(http, settings)
+    except Exception:
+        log.exception("ai.check failed")
+        return
+    if result.ok:
+        log.info(
+            "ai.check ok",
+            extra={"host": result.host, "model": result.model, "ms": result.latency_ms},
+        )
+    else:
+        log.info(
+            "ai.check failed",
+            extra={
+                "host": result.host,
+                "model": result.model,
+                "code": result.code,
+                "http_status": result.http_status,
+                "ms": result.latency_ms,
+            },
+        )
 
 
 async def assist(

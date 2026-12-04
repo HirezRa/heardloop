@@ -148,8 +148,12 @@ def test_assist_hashtags_action() -> None:
 @pytest.mark.parametrize(
     ("handler", "code"),
     [
-        (lambda r: httpx.Response(500), "unavailable"),
-        (lambda r: httpx.Response(302, headers={"Location": "http://elsewhere.test/"}), "unavailable"),
+        (lambda r: httpx.Response(500), "provider_error"),
+        (lambda r: httpx.Response(401, content=b'{"error":"bad key"}'), "auth"),
+        (lambda r: httpx.Response(404, content=b"model not found"), "not_found"),
+        (lambda r: httpx.Response(400, content=b"bad req"), "bad_request"),
+        (lambda r: httpx.Response(429, content=b"slow down"), "rate_limited"),
+        (lambda r: httpx.Response(302, headers={"Location": "http://elsewhere.test/"}), "provider_error"),
         (lambda r: httpx.Response(200, content=b"not json"), "bad_response"),
         (lambda r: httpx.Response(200, json={"choices": []}), "bad_response"),
         (lambda r: httpx.Response(200, content=b"x" * (ai_assist.MAX_RESPONSE_BYTES + 1)), "bad_response"),
@@ -169,7 +173,7 @@ def test_assist_timeout_and_connect_errors() -> None:
     def down(req: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down", request=req)
 
-    for handler, code in ((slow, "timeout"), (down, "unavailable")):
+    for handler, code in ((slow, "timeout"), (down, "unreachable")):
         with pytest.raises(AssistError) as err:
             _run(handler)
         assert err.value.code == code
@@ -218,3 +222,49 @@ def test_ai_key_over_http_warning(url: str, key: str, warned: bool) -> None:
 def test_development_mode_warning(env: str, base: str, warned: bool) -> None:
     settings = _settings(APP_ENV=env, APP_BASE_URL=base)
     assert ("development_mode" in settings.config_warnings()) is warned
+
+
+# ---- build_request, sanitize, connection check ----
+
+
+def test_build_request_shape_and_key() -> None:
+    settings = _settings(AI_API_KEY="sk-secret")
+    url, headers, payload = ai_assist.build_request(settings, [{"role": "user", "content": "hi"}])
+    assert url == BASE + "/chat/completions"
+    assert headers["Authorization"] == "Bearer sk-secret"
+    assert payload["model"] == "llama3.1:8b"
+    assert payload["temperature"] == 0.4 and payload["max_tokens"] == ai_assist.MAX_TOKENS
+    assert payload["stream"] is False
+
+
+def test_sanitize_detail_caps_and_redacts_key() -> None:
+    key = "sk-super-secret-value"
+    detail = ai_assist.sanitize_detail(f"error: used {key} somehow\n\tand more", api_key=key)
+    assert detail is not None and key not in detail and "[redacted]" in detail
+    assert len(detail) <= ai_assist.MAX_DETAIL_CHARS
+    assert ai_assist.sanitize_detail(b"\x00\x01") is None
+
+
+def test_check_connection_ok_and_classified_failure() -> None:
+    async def ok_case() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: _reply("OK"))) as http:
+            result = await ai_assist.check_connection(http, _settings())
+        assert result.ok and result.code is None and result.host == "ai.example.test:11434"
+        assert result.model == "llama3.1:8b" and result.latency_ms is not None
+
+    async def fail_case() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda r: httpx.Response(404, content=b"model missing"))
+        ) as http:
+            result = await ai_assist.check_connection(http, _settings())
+        assert not result.ok and result.code == "not_found" and result.http_status == 404
+        assert result.detail == "model missing"
+
+    async def off_case() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: _reply("x"))) as http:
+            result = await ai_assist.check_connection(http, _settings(AI_BASE_URL="", AI_MODEL=""))
+        assert not result.ok and result.code == "not_configured"
+
+    asyncio.run(ok_case())
+    asyncio.run(fail_case())
+    asyncio.run(off_case())

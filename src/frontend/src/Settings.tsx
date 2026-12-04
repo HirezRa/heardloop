@@ -52,6 +52,7 @@ import { DateInput } from './DateInputs';
 import WebhookSettings from './WebhookSettings';
 import AppearanceSettings from './AppearanceSettings';
 import AboutSettings from './AboutSettings';
+import AiSettings from './AiSettings';
 import AudienceSettings from './AudienceSettings';
 import NightlyRestoreRow from './NightlyRestore';
 import RestoreCard from './RestoreBackup';
@@ -145,7 +146,12 @@ export default function Settings({
         )}
         {tab === 'webhook' && isOwner && <WebhookSettings workspaceId={wsId} />}
         {tab === 'audit' && isOwner && <AuditSection workspaceId={wsId} />}
-        {tab === 'about' && <AboutSettings me={me} version={appVersion} onVersion={onAppVersion} />}
+        {tab === 'about' && (
+          <>
+            <AboutSettings me={me} version={appVersion} onVersion={onAppVersion} />
+            <AiSettings me={me} />
+          </>
+        )}
       </div>
     </div>
   );

@@ -622,6 +622,23 @@ export interface AssistResult {
   text: string | null;
   hashtags: string[];
 }
+export interface AiCheckResult {
+  ok: boolean;
+  code: string | null;
+  host: string | null;
+  model: string | null;
+  http_status: number | null;
+  latency_ms: number | null;
+  detail: string | null;
+}
+
+/** Owner only: probe the configured AI server (rate-limited). */
+export const checkAiConnection = (workspaceId: string) =>
+  request<AiCheckResult>(
+    'POST',
+    `/api/v1/ai/check?workspace_id=${encodeURIComponent(workspaceId)}`,
+  );
+
 /** Optional AI help on the editor text. Nothing is stored; 503 ai_not_configured when the owner has not set it up. */
 export const aiAssist = (id: string, action: AssistAction, text: string, tone?: AssistTone) =>
   request<AssistResult>('POST', `${posts(id)}/assist`, tone ? { action, text, tone } : { action, text });
