@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from heardloop import audit
 from heardloop.ai_assist import AssistError, assist
+from heardloop.ai_runtime import resolve_endpoint
 from heardloop.api.deps import Db, WorkspaceAccess, client_ip, require_client_header, require_permission
 from heardloop.api.post_approval import version_approved
 from heardloop.api.routes_media import media_url
@@ -372,20 +373,23 @@ def _assist_allowed(user_id: uuid.UUID, now: datetime) -> bool:
 
 
 @router.post("/assist")
-async def ai_assist(body: AssistRequest, access: WriteAccess, request: Request) -> AssistOut:
+async def ai_assist(body: AssistRequest, access: WriteAccess, request: Request, db: Db) -> AssistOut:
     """Optional AI writing help on the editor's text (or selection). Nothing is stored or published.
 
-    Off unless the owner set AI_BASE_URL and AI_MODEL (503 `ai_not_configured`). The text goes to that server
+    Off unless AI is configured in Settings or .env (503 `ai_not_configured`). The text goes to that server
     only; the response is a suggestion the editor can take or leave. Rate-limited per user.
     """
     settings = get_settings()
-    if not settings.ai_configured:
+    endpoint = await resolve_endpoint(
+        db, protector=request.app.state.token_protector, settings=settings
+    )
+    if not endpoint.ai_configured:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "ai_not_configured")
     if not _assist_allowed(access.principal.user.id, utcnow()):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
     try:
         async with _ASSIST_SLOTS:
-            result = await assist(request.app.state.http, settings, body.action, body.text, body.tone)
+            result = await assist(request.app.state.http, endpoint, body.action, body.text, body.tone)
     except AssistError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"ai_failed:{exc.code}") from None
     return AssistOut(text=result.text, hashtags=result.hashtags)

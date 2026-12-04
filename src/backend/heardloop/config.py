@@ -10,12 +10,14 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Cloud AI_PROVIDER values bill usage and receive post text off this machine.
-_CLOUD_AI_PROVIDERS = frozenset({"openrouter", "openai", "anthropic"})
-_AI_PROVIDER_DEFAULT_BASE = {
+CLOUD_AI_PROVIDERS = frozenset({"openrouter", "openai", "anthropic"})
+AI_PROVIDER_DEFAULT_BASE = {
     "openrouter": "https://openrouter.ai/api/v1",
     "openai": "https://api.openai.com/v1",
     "anthropic": "https://api.anthropic.com/v1",
 }
+_CLOUD_AI_PROVIDERS = CLOUD_AI_PROVIDERS  # alias for older imports in this module
+_AI_PROVIDER_DEFAULT_BASE = AI_PROVIDER_DEFAULT_BASE
 
 
 class Settings(BaseSettings):

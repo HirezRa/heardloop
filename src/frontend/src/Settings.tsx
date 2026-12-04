@@ -149,7 +149,7 @@ export default function Settings({
         {tab === 'about' && (
           <>
             <AboutSettings me={me} version={appVersion} onVersion={onAppVersion} />
-            <AiSettings me={me} />
+            <AiSettings me={me} onMeChange={onMeChange} />
           </>
         )}
       </div>

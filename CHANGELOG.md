@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-04
+
+AI setup from Settings: connect Ollama on the LAN or a cloud provider without editing `.env`.
+
+### Added
+
+- Settings → About → AI assistant: instance owners configure a local Ollama URL or an external
+  provider (OpenRouter / OpenAI / Anthropic / other), list models, check connection, and save.
+  UI settings override `.env`; **Reset to .env** clears them. API key stored encrypted
+  (`ai-api-key` context); responses show last 4 characters only.
+- `GET`/`PUT /api/v1/ai/settings`, `POST /api/v1/ai/models`, form-based `POST /api/v1/ai/check`,
+  reset and remove-key; audit `ai.settings_saved` / `ai.settings_reset` / `ai.key_removed`.
+
+### Security
+
+- SSRF guard on AI URLs with `allow_private=True` for LAN Ollama; still blocks link-local, metadata,
+  multicast, and compose service hostnames (`db`, `api`, `web`, `backup`, `worker`). Cloud providers
+  require HTTPS and known hosts (or any public HTTPS host for “other”). Password step-up when saving
+  a key; MFA required for all mutations.
+
 ## [0.17.0] - 2026-12-04
 
 AI foundation: connection check for Ollama, bring-your-own-key cloud providers, and release-latest guards.

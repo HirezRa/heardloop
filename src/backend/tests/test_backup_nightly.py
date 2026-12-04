@@ -144,7 +144,7 @@ def test_pack_plain_and_encrypted_wrong_passphrase(tmp_path: Path, monkeypatch: 
         dest=dest,
         bundle_password="pack-pass-12chars",  # noqa: S106
         token_key_b64=settings.token_key.get_secret_value(),
-        alembic_revision="0020",
+        alembic_revision="0021",
     )
     assert dest.is_file() and dest.stat().st_size > 64
     assert summary["db_bytes"] == dump.stat().st_size
@@ -174,7 +174,7 @@ def test_pack_plain_and_encrypted_wrong_passphrase(tmp_path: Path, monkeypatch: 
             dest=bad_dest,
             bundle_password="pack-pass-12chars",  # noqa: S106
             token_key_b64=settings.token_key.get_secret_value(),
-            alembic_revision="0020",
+            alembic_revision="0021",
         )
     assert exc.value.code == "bad_passphrase"
     assert not bad_dest.exists()
@@ -187,6 +187,6 @@ def test_pack_plain_and_encrypted_wrong_passphrase(tmp_path: Path, monkeypatch: 
         dest=good_dest,
         bundle_password="pack-pass-12chars",  # noqa: S106
         token_key_b64=settings.token_key.get_secret_value(),
-        alembic_revision="0020",
+        alembic_revision="0021",
     )
     assert good_dest.is_file()

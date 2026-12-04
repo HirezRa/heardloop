@@ -1,0 +1,156 @@
+"""AI settings UI APIs against PostgreSQL. Needs TEST_DATABASE_URL."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from heardloop.ai_assist import ConnectionCheck
+from heardloop.api import routes_ai
+from heardloop.config import get_settings
+from tests.test_auth_integration import PASSWORD, World, login, next_totp, world  # noqa: F401
+from tests.test_backup_export_integration import _make_instance_owner
+from tests.test_posts_integration import _h
+
+URL = os.environ.get("TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
+
+
+@pytest.fixture
+def client(world: World, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:  # noqa: F811
+    monkeypatch.delenv("AI_BASE_URL", raising=False)
+    monkeypatch.delenv("AI_MODEL", raising=False)
+    monkeypatch.delenv("AI_API_KEY", raising=False)
+    get_settings.cache_clear()
+    from heardloop.api.main import create_app
+
+    with TestClient(create_app(), base_url="https://testserver") as c:
+        yield c
+    get_settings.cache_clear()
+    routes_ai._last_check.clear()
+    routes_ai._last_models.clear()
+
+
+def _fresh_totp() -> str:
+    return next_totp("owner@example.com")
+
+
+def test_settings_authz_and_key_never_returned(client: TestClient, world: World) -> None:  # noqa: F811
+    login(client, "editor@example.com")
+    assert client.get("/api/v1/ai/settings", headers=_h(client)).status_code == 200
+
+    login(client, "owner@example.com")
+    _make_instance_owner(world)
+    h = _h(client)
+    got = client.get("/api/v1/ai/settings", headers=h)
+    assert got.status_code == 200
+    body = got.json()
+    assert body["can_edit"] is True
+    assert "api_key" not in body
+    assert body["has_api_key"] is False
+
+    # Save without password when sending a key -> refused
+    refused = client.put(
+        "/api/v1/ai/settings",
+        headers=h,
+        json={
+            "provider": "openai",
+            "base_url": "",
+            "model": "gpt-4o-mini",
+            "api_key": "sk-test-secret-abcdef",
+            "mfa_code": _fresh_totp(),
+            "cloud_acknowledged": True,
+        },
+    )
+    assert refused.status_code == 400 and refused.json()["detail"] == "password_required"
+
+    with (
+        patch("heardloop.ai_runtime.assert_ai_url_allowed", new_callable=AsyncMock),
+        patch(
+            "heardloop.api.routes_ai.check_connection",
+            new_callable=AsyncMock,
+            return_value=ConnectionCheck(
+                ok=True,
+                code=None,
+                host="api.openai.com",
+                model="gpt-4o-mini",
+                http_status=200,
+                latency_ms=12,
+                detail=None,
+            ),
+        ),
+    ):
+        # Form check does not require password
+        check = client.post(
+            "/api/v1/ai/check",
+            headers=h,
+            json={
+                "provider": "openai",
+                "base_url": "",
+                "model": "gpt-4o-mini",
+                "api_key": "sk-test-secret-abcdef",
+            },
+        )
+        assert check.status_code == 200 and check.json()["ok"] is True
+
+        saved = client.put(
+            "/api/v1/ai/settings",
+            headers=h,
+            json={
+                "provider": "openai",
+                "base_url": "",
+                "model": "gpt-4o-mini",
+                "api_key": "sk-test-secret-abcdef",
+                "current_password": PASSWORD,
+                "mfa_code": _fresh_totp(),
+                "cloud_acknowledged": True,
+            },
+        )
+    assert saved.status_code == 200, saved.text
+    out = saved.json()
+    assert out["source"] == "settings"
+    assert out["has_api_key"] is True
+    assert out["api_key_last4"] == "cdef"
+    blob = saved.text
+    assert "sk-test-secret-abcdef" not in blob
+
+    me = client.get("/api/v1/auth/me", headers=h).json()
+    assert me["ai_assist"] is True
+    assert me["ai_host"] == "api.openai.com"
+
+    reset = client.post(
+        "/api/v1/ai/settings/reset",
+        headers=h,
+        json={"current_password": PASSWORD, "mfa_code": _fresh_totp()},
+    )
+    assert reset.status_code == 200
+    assert reset.json()["source"] == "env"
+
+
+def test_non_instance_owner_cannot_save(client: TestClient, world: World) -> None:  # noqa: F811
+    # Seeded owner is not instance owner: workspace "Other" belongs only to stranger.
+    login(client, "owner@example.com")
+    h = _h(client)
+    caps = client.get("/api/v1/ai/settings", headers=h).json()
+    assert caps["instance_owner"] is False
+    assert caps["can_edit"] is False
+    res = client.put(
+        "/api/v1/ai/settings",
+        headers=h,
+        json={
+            "provider": "ollama",
+            "base_url": "http://192.168.1.10:11434",  # privacy-allow: example
+            "model": "llama",
+            "mfa_code": _fresh_totp(),
+        },
+    )
+    assert res.status_code == 403
+    detail = res.json()["detail"]
+    assert detail == "instance_owner_required" or (
+        isinstance(detail, dict) and detail.get("code") == "instance_owner_required"
+    )
+    _ = world  # fixture keeps DB seeded

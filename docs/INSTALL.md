@@ -355,10 +355,23 @@ Still stuck? Open an issue on GitHub with the error text from the app or from `d
 ## 13. Optional: AI writing assistant
 
 The post editor can show an **AI assistant** (improve, shorten, stronger opening, fix spelling, suggest hashtags,
-translate). It stays off until you point Heardloop at a server that speaks the OpenAI-compatible
-`/v1/chat/completions` API (Ollama, LM Studio, vLLM and others do). When someone uses it, the post text (or the
-selected part) is sent to that server; Heardloop stores nothing. Prefer a model you run yourself, so the text
-never leaves your network.
+translate). Prefer a model you run yourself, so the text never leaves your network.
+
+### Set up from Settings (recommended)
+
+An **instance owner** (owner of every workspace that has members, with MFA on) opens **Settings → About →
+AI assistant**, chooses **Local server (Ollama)** or **External provider**, enters the address or API key,
+presses **Check connection**, picks a model from the list, and saves. Saved settings override `.env`.
+**Reset to .env** clears the UI settings.
+
+From Docker, `localhost` is the API container itself — use the computer’s LAN address (for example
+`http://192.168.1.186:11434`) or `host.docker.internal` on Docker Desktop. <!-- privacy-allow: example -->
+
+### Advanced / headless: `.env`
+
+The assistant stays off until Settings or `.env` point Heardloop at a server that speaks the OpenAI-compatible
+`/v1/chat/completions` API (Ollama, LM Studio, vLLM and others). When someone uses it, the post text (or the
+selected part) is sent to that server; Heardloop stores nothing.
 
 Example: Ollama as an extra service in `docker-compose.override.yml` (git-ignored). This is the version the
 installer uses; newer tags work too, pick one at least two weeks old.
@@ -406,11 +419,10 @@ a minute on a normal PC; `AI_TIMEOUT_SECONDS` (default 60) is the limit per requ
 
 ### Checking the connection
 
-Owners see an **AI assistant** card under Settings → About. **Check connection** sends a fixed probe
-(“Reply with the word OK.”) to the configured AI server and shows a classified result (connected,
-unreachable, model not found, and so on). The same check runs once in the background when the API
-starts (`ai.check ok|failed` in the logs). Failures never include the API key or post text. When
-`AI_PROVIDER` is a cloud provider, Settings → About also warns that post text leaves this computer.
+The same **AI assistant** card runs **Check connection** with a fixed probe (“Reply with the word OK.”)
+and shows a classified result (connected, unreachable, model not found, and so on). The check also runs
+once when the API starts (`ai.check ok|failed` in the logs). Failures never include the API key or post
+text. Cloud providers require a checkbox acknowledging that post text leaves this computer.
 
 **Best times** next to the scheduling field need no AI: they come from your own post metrics (section 6 of the
 [user guide](GUIDE.md#6-metrics-and-reports)) and appear once a few posts have numbers.

@@ -330,7 +330,7 @@ async def deliver_emails(
 # ---- webhook ----
 
 # Never call these from the worker: the stack's own services and addresses that are never a webhook receiver.
-BLOCKED_HOSTS = frozenset({"localhost", "db", "api", "worker", "web"})
+BLOCKED_HOSTS = frozenset({"localhost", "db", "api", "worker", "web", "backup"})
 _SERVICE_HOSTS = ("db", "api", "web", "worker")
 
 # Addresses of this stack's own services (and the public host of APP_BASE_URL), filled by

@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from heardloop.ai_assist import run_startup_check
+from heardloop.ai_runtime import resolve_endpoint
 from heardloop.api import (
     routes_ai,
     routes_audiences,
@@ -81,7 +82,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     for warning in settings.config_warnings():
         log.warning("Unsafe setting for a server", extra={"warning": warning})
     # AI connection check must not delay readiness; failures are logged only.
-    ai_check_task = asyncio.create_task(run_startup_check(app.state.http, settings))
+    async def _startup_ai_check() -> None:
+        async with app.state.session_factory() as db:
+            endpoint = await resolve_endpoint(
+                db, protector=app.state.token_protector, settings=settings
+            )
+        await run_startup_check(app.state.http, endpoint)
+
+    ai_check_task = asyncio.create_task(_startup_ai_check())
     yield
     ai_check_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
