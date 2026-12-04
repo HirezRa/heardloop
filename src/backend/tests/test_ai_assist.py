@@ -235,6 +235,51 @@ def test_build_request_shape_and_key() -> None:
     assert payload["model"] == "llama3.1:8b"
     assert payload["temperature"] == 0.4 and payload["max_tokens"] == ai_assist.MAX_TOKENS
     assert payload["stream"] is False
+    assert "max_completion_tokens" not in payload
+
+
+@pytest.mark.parametrize(
+    ("provider", "base", "expect_temp", "token_key", "extra_header"),
+    [
+        ("ollama", BASE, True, "max_tokens", None),
+        ("openrouter", "", False, "max_tokens", "HTTP-Referer"),
+        ("openai", "", False, "max_completion_tokens", None),
+        ("anthropic", "", False, "max_tokens", "anthropic-workspace-id"),
+    ],
+)
+def test_build_request_per_provider(
+    provider: str, base: str, expect_temp: bool, token_key: str, extra_header: str | None
+) -> None:
+    kw: dict[str, str] = {
+        "AI_PROVIDER": provider,
+        "AI_BASE_URL": base,
+        "AI_MODEL": "openai/gpt-4o" if provider == "openrouter" else "gpt-4o-mini",
+        "AI_API_KEY": "sk-cloud",
+    }
+    if provider == "anthropic":
+        kw["AI_MODEL"] = "claude-sonnet-4-5"
+        kw["AI_ANTHROPIC_WORKSPACE_ID"] = "ws_test"
+    settings = _settings(**kw)
+    url, headers, payload = ai_assist.build_request(settings, [{"role": "user", "content": "hi"}])
+    assert url.endswith("/chat/completions")
+    assert ("temperature" in payload) is expect_temp
+    assert token_key in payload and payload[token_key] == ai_assist.MAX_TOKENS
+    if expect_temp:
+        assert payload["temperature"] == 0.4
+    if extra_header == "HTTP-Referer":
+        assert headers.get("HTTP-Referer") and headers.get("X-Title") == "Heardloop"
+    if extra_header == "anthropic-workspace-id":
+        assert headers.get("anthropic-workspace-id") == "ws_test"
+    if provider != "ollama":
+        assert settings.ai_is_cloud and "ai_cloud_provider" in settings.config_warnings()
+
+
+def test_cloud_provider_requires_key_and_default_base() -> None:
+    with pytest.raises(ValueError):
+        _settings(AI_PROVIDER="openrouter", AI_BASE_URL="", AI_MODEL="openai/gpt-4o", AI_API_KEY="")
+    s = _settings(AI_PROVIDER="openai", AI_BASE_URL="", AI_MODEL="gpt-4o-mini", AI_API_KEY="sk-x")
+    assert s.ai_configured and s.ai_effective_base_url == "https://api.openai.com/v1"
+    assert s.ai_host == "api.openai.com"
 
 
 def test_sanitize_detail_caps_and_redacts_key() -> None:

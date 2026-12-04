@@ -58,9 +58,11 @@ x-backend: &backend
     UPDATE_CHECK_TOKEN: "${UPDATE_CHECK_TOKEN:-}"
     AUDIT_IP_RETENTION_DAYS: "${AUDIT_IP_RETENTION_DAYS:-90}"
     EXTRA_CA_CERT_FILE: "${EXTRA_CA_CERT_FILE:-}"
+    AI_PROVIDER: "${AI_PROVIDER:-ollama}"
     AI_BASE_URL: "${AI_BASE_URL:-}"
     AI_MODEL: "${AI_MODEL:-}"
     AI_API_KEY: "${AI_API_KEY:-}"
+    AI_ANTHROPIC_WORKSPACE_ID: "${AI_ANTHROPIC_WORKSPACE_ID:-}"
     AI_TIMEOUT_SECONDS: "${AI_TIMEOUT_SECONDS:-60}"
     # Dev-only (ignored unless APP_ENV=development): pretend this install is an older version for update-check tests.
     HEARDLOOP_VERSION_OVERRIDE: "${HEARDLOOP_VERSION_OVERRIDE:-}"

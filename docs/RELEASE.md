@@ -12,6 +12,10 @@ Cut a Heardloop release from a green `main`, then tag and watch the Release work
    The Release workflow runs `git verify-tag` against [`.github/allowed_signers`](../.github/allowed_signers)
    and fails on an unsigned or unknown signature.
 5. Push the tag; watch the Release workflow; confirm `gh release view vX.Y.Z` is Latest.
+   The workflow creates the release with `make_latest: true` and then fails if
+   `repos/.../releases/latest` is not this `v*.*.*` tag (guards against a non-product
+   release stealing Latest). Never create GitHub Releases for screenshots or other
+   non-product assets — put PR shots in a PR comment or skip them.
 6. On the owner machine: `scripts\update.ps1 -VerifyTag` (or set `HEARDLOOP_VERIFY_TAG=1`).
 
 If `VERSION` has a dated CHANGELOG section but tag `vVERSION` was never pushed, CI on the

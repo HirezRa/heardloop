@@ -172,22 +172,39 @@ def parse_hashtags(raw: str) -> list[str]:
 def build_request(
     settings: Settings, messages: list[dict[str, str]]
 ) -> tuple[str, dict[str, str], dict[str, object]]:
-    """URL, headers and JSON body for one `/chat/completions` call (Ollama / OpenAI-compatible).
+    """URL, headers and JSON body for one `/chat/completions` call.
 
-    Extracted so a later provider (#115) can swap the shape without rewriting the HTTP client.
+    ``AI_PROVIDER`` picks the shape: Ollama keeps temperature + ``max_tokens``; OpenAI uses
+    ``max_completion_tokens`` and omits temperature (reasoning models reject custom sampling);
+    Anthropic's OpenAI-compat layer and OpenRouter omit temperature so Claude 4.7+ / Claude 5.x
+    do not 400. Native Anthropic Messages API is out of scope for this release.
     """
-    url = settings.ai_base_url.rstrip("/") + "/chat/completions"
+    base = settings.ai_effective_base_url.rstrip("/")
+    url = base + "/chat/completions"
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     key = settings.ai_api_key.get_secret_value()
     if key:
         headers["Authorization"] = f"Bearer {key}"
+    provider = settings.ai_provider
+    if provider == "openrouter":
+        # Optional ranking headers; never a secret.
+        headers["HTTP-Referer"] = settings.app_base_url
+        headers["X-Title"] = "Heardloop"
+    if provider == "anthropic" and settings.ai_anthropic_workspace_id:
+        headers["anthropic-workspace-id"] = settings.ai_anthropic_workspace_id
     payload: dict[str, object] = {
         "model": settings.ai_model,
         "messages": messages,
-        "temperature": 0.4,
-        "max_tokens": MAX_TOKENS,
         "stream": False,
     }
+    if provider == "openai":
+        payload["max_completion_tokens"] = MAX_TOKENS
+    elif provider == "ollama":
+        payload["temperature"] = 0.4
+        payload["max_tokens"] = MAX_TOKENS
+    else:
+        # openrouter / anthropic: omit temperature (Claude rejects values below 1).
+        payload["max_tokens"] = MAX_TOKENS
     return url, headers, payload
 
 

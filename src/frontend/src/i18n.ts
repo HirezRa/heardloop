@@ -630,6 +630,8 @@ const en = {
   about: {
     configWarnings: {
       development_mode: 'APP_ENV is set to development while the app is reachable beyond this computer: API docs and demo tools are open. Set APP_ENV=production in .env and restart.',
+      ai_cloud_provider:
+        'The AI assistant uses a cloud provider (AI_PROVIDER). Post text leaves this computer and usage is billed by that company. Prefer a local Ollama server when you can.',
       ai_key_over_http: 'The AI key is sent over plain http to another machine. Use https for AI_BASE_URL, or a server on this computer.',
     } as Record<string, string>,
     title: 'About Heardloop',
@@ -1932,6 +1934,8 @@ const he: Strings = {
   about: {
     configWarnings: {
       development_mode: 'APP_ENV מוגדר כ-development והמערכת נגישה גם ממחשבים אחרים: תיעוד ה-API וכלי הדמו פתוחים. יש להגדיר APP_ENV=production בקובץ .env ולהפעיל מחדש.',
+      ai_cloud_provider:
+        'עוזר הכתיבה משתמש בספק ענן (AI_PROVIDER). טקסט הפוסט יוצא מהמחשב הזה והשימוש מחויב אצל אותה חברה. עדיף שרת Ollama מקומי כשאפשר.',
       ai_key_over_http: 'מפתח ה-AI נשלח ב-http לא מוצפן למחשב אחר. יש להשתמש ב-https ב-AI_BASE_URL, או בשרת על המחשב הזה.',
     } as Record<string, string>,
     title: 'אודות Heardloop',

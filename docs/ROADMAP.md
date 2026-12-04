@@ -40,8 +40,8 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 12 | Export and import the profile as a folder (#82) | AI | Low-Medium | 🗓️ |
 | 13 | Ask before write (#83) | AI | Medium | 🗓️ |
 | 14 | Onboarding wizard (#84) | Setup | Medium | 🗓️ |
-| 22 | AI connection check for Ollama (#112) | AI | Medium | 🔜 |
-| 23 | External AI providers: OpenRouter, OpenAI, Anthropic (#115) | AI | Medium | 🗓️ |
+| 22 | AI connection check for Ollama (#112) | AI | Medium | ✅ |
+| 23 | External AI providers: OpenRouter, OpenAI, Anthropic (#115) | AI | Medium | ✅ |
 | 15 | "What worked" loop from reports to writing (#90) | Learn | Medium | 🗓️ |
 | 16 | Hook library and variants (#85) | Learn | Medium | 🗓️ |
 | 17 | Idea backlog (#86) | Planning | Medium | 🗓️ |

@@ -382,6 +382,7 @@ docker compose exec ollama ollama pull llama3.1:8b
 Then in `.env`:
 
 ```dotenv
+AI_PROVIDER=ollama
 AI_BASE_URL=http://ollama:11434/v1
 AI_MODEL=llama3.1:8b
 ```
@@ -391,7 +392,14 @@ a minute on a normal PC; `AI_TIMEOUT_SECONDS` (default 60) is the limit per requ
 
 - Ollama on another machine in your network (replace `<that machine>` with the host name or IP):
   `AI_BASE_URL=http://<that machine>:11434/v1`.
-- A hosted service also works (`AI_API_KEY` is sent as a Bearer token), but then post text leaves your network.
+- **Cloud providers (bring your own key).** Set `AI_PROVIDER` to `openrouter`, `openai`, or `anthropic`,
+  set `AI_MODEL` and `AI_API_KEY`, and leave `AI_BASE_URL` empty to use the documented default host
+  (`https://openrouter.ai/api/v1`, `https://api.openai.com/v1`, or `https://api.anthropic.com/v1`).
+  **Warning:** every assist and connection check sends post text (or the fixed probe) to that company;
+  usage is billed on their side. Ollama stays the recommended default. Anthropic uses their
+  OpenAI-compatible endpoint (not the native Messages API); some organisation keys also need
+  `AI_ANTHROPIC_WORKSPACE_ID`. OpenAI reasoning models omit custom `temperature` and use
+  `max_completion_tokens` automatically via `AI_PROVIDER=openai`.
 - Each person can send 10 requests a minute. Viewers do not see the assistant.
 
 <a id="ai-check"></a>
@@ -399,11 +407,10 @@ a minute on a normal PC; `AI_TIMEOUT_SECONDS` (default 60) is the limit per requ
 ### Checking the connection
 
 Owners see an **AI assistant** card under Settings → About. **Check connection** sends a fixed probe
-(“Reply with the word OK.”) to the server in `AI_BASE_URL` and shows a classified result (connected,
+(“Reply with the word OK.”) to the configured AI server and shows a classified result (connected,
 unreachable, model not found, and so on). The same check runs once in the background when the API
-starts (`ai.check ok|failed` in the logs). Failures never include the API key or post text. External
-cloud providers (OpenRouter, OpenAI, …) are tracked in issue #115; this release documents Ollama as
-the supported local path.
+starts (`ai.check ok|failed` in the logs). Failures never include the API key or post text. When
+`AI_PROVIDER` is a cloud provider, Settings → About also warns that post text leaves this computer.
 
 **Best times** next to the scheduling field need no AI: they come from your own post metrics (section 6 of the
 [user guide](GUIDE.md#6-metrics-and-reports)) and appear once a few posts have numbers.
