@@ -47,5 +47,23 @@ jobs:
         with:
           name: Heardloop ${{ github.ref_name }}
           body_path: /tmp/release-body.md
+          # Product tags only (workflow already filters v*.*.*). Never publish screenshot or other non-product releases.
           make_latest: true
           generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Latest release must be this product version tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          if [[ ! "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::releases/latest is '${latest}', expected a v*.*.* product tag"
+            exit 1
+          fi
+          if [[ "$latest" != "${GITHUB_REF_NAME}" ]]; then
+            echo "::error::releases/latest is '${latest}', but this workflow published '${GITHUB_REF_NAME}'"
+            exit 1
+          fi
+          echo "releases/latest is ${latest}"

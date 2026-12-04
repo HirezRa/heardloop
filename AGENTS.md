@@ -49,6 +49,9 @@ Read `docs/SPEC.md` before changing code. Personal project.
 - CI must be green (`privacy`, `gitleaks`, `backend`, `backup-smoke`, `frontend`, `stack-smoke`, `installer-smoke`, `installer-ps1-parse`) before squash-merge to `main`.
 - Prefer Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, …).
 - Do not push secrets, `.env`, or anything under `docs/reports/` (local only).
+- Never create a GitHub Release that is not a product release (`v*.*.*` from the Release workflow).
+  No screenshot releases, no scratch tags for PR assets. Put PR screenshots in a PR comment
+  (drag-and-drop in the GitHub UI) or skip them; do not commit mock HTML/PNG for review.
 
 ## Local URLs
 - Use `http://localhost:8380` (never `127.0.0.1`) in instructions to the owner: LinkedIn redirects back to

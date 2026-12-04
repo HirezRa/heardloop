@@ -9,6 +9,14 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Cloud AI_PROVIDER values bill usage and receive post text off this machine.
+_CLOUD_AI_PROVIDERS = frozenset({"openrouter", "openai", "anthropic"})
+_AI_PROVIDER_DEFAULT_BASE = {
+    "openrouter": "https://openrouter.ai/api/v1",
+    "openai": "https://api.openai.com/v1",
+    "anthropic": "https://api.anthropic.com/v1",
+}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
@@ -65,13 +73,16 @@ class Settings(BaseSettings):
     # Empty = system trust store. LinkedIn, SMTP and webhooks are unaffected.
     extra_ca_cert_file: str = Field(default="", alias="EXTRA_CA_CERT_FILE")
 
-    # Optional AI writing assistant: any OpenAI-compatible chat-completions server (Ollama, LM Studio,
-    # vLLM, ...). Empty AI_BASE_URL = off. Post text is sent to this server when someone uses the
-    # assistant, so prefer one you host yourself.
-    # Example: http://ollama:11434/v1 (Ollama as a compose service).
+    # Optional AI writing assistant. Empty AI_BASE_URL (and no cloud AI_PROVIDER default) = off.
+    # Post text is sent to that server when someone uses the assistant; prefer a host you run yourself.
+    # AI_PROVIDER picks the /chat/completions request shape (see heardloop.ai_assist.build_request).
+    # Example local: AI_PROVIDER=ollama, AI_BASE_URL=http://ollama:11434/v1, AI_MODEL=llama3.1:8b
+    ai_provider: str = Field(default="ollama", alias="AI_PROVIDER")
     ai_base_url: str = Field(default="", alias="AI_BASE_URL")
     ai_model: str = Field(default="", alias="AI_MODEL")
     ai_api_key: SecretStr = Field(default=SecretStr(""), alias="AI_API_KEY")
+    # Optional; required by some Anthropic organisation keys on the OpenAI-compat endpoint.
+    ai_anthropic_workspace_id: str = Field(default="", alias="AI_ANTHROPIC_WORKSPACE_ID")
     ai_timeout_seconds: float = Field(default=60.0, alias="AI_TIMEOUT_SECONDS", gt=0, le=300)
 
     # Activity log: clear the IP address of entries older than this many days (hourly, by the worker).
@@ -205,6 +216,16 @@ class Settings(BaseSettings):
             raise ValueError("APP_BASE_URL must look like https://example.com (no path)")
         return value
 
+    @field_validator("ai_provider", mode="before")
+    @classmethod
+    def _ai_provider(cls, v: object) -> object:
+        value = "" if v is None else str(v).strip().lower()
+        if not value or value.startswith("<"):
+            return "ollama"
+        if value not in ("ollama", "openrouter", "openai", "anthropic"):
+            raise ValueError("AI_PROVIDER must be ollama, openrouter, openai, or anthropic")
+        return value
+
     @field_validator("ai_base_url", mode="before")
     @classmethod
     def _ai_base_url(cls, v: object) -> object:
@@ -231,22 +252,51 @@ class Settings(BaseSettings):
     def _drop_ai_key_placeholder(cls, v: object) -> object:
         return "" if isinstance(v, str) and v.strip().startswith("<") else v
 
+    @field_validator("ai_anthropic_workspace_id", mode="before")
+    @classmethod
+    def _ai_anthropic_workspace_id(cls, v: object) -> object:
+        value = "" if v is None else str(v).strip()
+        if not value or value.startswith("<"):
+            return ""
+        if not re.fullmatch(r"[A-Za-z0-9_\-]{1,128}", value):
+            raise ValueError("AI_ANTHROPIC_WORKSPACE_ID must be a workspace id from the Anthropic console")
+        return value
+
     @model_validator(mode="after")
-    def _ai_model_required(self) -> "Settings":
-        if self.ai_base_url and not self.ai_model:
-            raise ValueError("AI_MODEL is required when AI_BASE_URL is set")
+    def _ai_settings_consistent(self) -> "Settings":
+        base = self.ai_effective_base_url
+        if base and not self.ai_model:
+            raise ValueError("AI_MODEL is required when the AI assistant is configured")
+        needs_key = self.ai_provider in _CLOUD_AI_PROVIDERS and self.ai_model
+        if needs_key and not self.ai_api_key.get_secret_value():
+            raise ValueError(f"AI_API_KEY is required when AI_PROVIDER={self.ai_provider}")
+        if self.ai_anthropic_workspace_id and self.ai_provider != "anthropic":
+            raise ValueError("AI_ANTHROPIC_WORKSPACE_ID is only used with AI_PROVIDER=anthropic")
         return self
 
     @property
+    def ai_effective_base_url(self) -> str:
+        """Configured base URL, or the documented default for a cloud provider."""
+        if self.ai_base_url:
+            return self.ai_base_url
+        return _AI_PROVIDER_DEFAULT_BASE.get(self.ai_provider, "")
+
+    @property
+    def ai_is_cloud(self) -> bool:
+        return self.ai_provider in _CLOUD_AI_PROVIDERS
+
+    @property
     def ai_configured(self) -> bool:
-        return bool(self.ai_base_url and self.ai_model)
+        if not self.ai_model or not self.ai_effective_base_url:
+            return False
+        return not (self.ai_is_cloud and not self.ai_api_key.get_secret_value())
 
     @property
     def ai_host(self) -> str | None:
         """host[:port] of the AI server, shown to writers so they know where the text goes."""
         if not self.ai_configured:
             return None
-        return urlparse(self.ai_base_url).netloc or None
+        return urlparse(self.ai_effective_base_url).netloc or None
 
     def config_warnings(self) -> list[str]:
         """Settings that are unsafe outside a developer's machine. Logged at start-up, shown to owners."""
@@ -254,7 +304,9 @@ class Settings(BaseSettings):
         if self.is_development and not _is_loopback(urlparse(self.app_base_url).hostname):
             # /api/docs and the demo seed are open in development mode.
             warnings.append("development_mode")
-        ai = urlparse(self.ai_base_url) if self.ai_configured else None
+        if self.ai_configured and self.ai_is_cloud:
+            warnings.append("ai_cloud_provider")
+        ai = urlparse(self.ai_effective_base_url) if self.ai_configured else None
         if (
             ai is not None
             and ai.scheme == "http"

@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - AI connection check for Ollama: classified errors, Settings → About card, startup probe, and
   `GET`/`POST /api/v1/ai/check` (owner, once per 10 seconds per workspace).
+- External AI providers via `AI_PROVIDER` (`ollama`, `openrouter`, `openai`, `anthropic`): provider-shaped
+  `/chat/completions` requests through `build_request()`, documented cloud defaults, billing/privacy
+  warning when a cloud provider is on. Anthropic uses the OpenAI-compat endpoint (optional workspace
+  header); native Messages API is out of scope.
+- Release workflow: create the GitHub Release with `make_latest: true`, then fail if
+  `releases/latest` is not this `v*.*.*` product tag. Agents must not create non-product releases
+  (e.g. for screenshots).
 
 ## [0.16.0] - 2026-12-03
 
