@@ -81,12 +81,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log.info("API started", extra={"environment": settings.environment})
     for warning in settings.config_warnings():
         log.warning("Unsafe setting for a server", extra={"warning": warning})
+
     # AI connection check must not delay readiness; failures are logged only.
     async def _startup_ai_check() -> None:
         async with app.state.session_factory() as db:
-            endpoint = await resolve_endpoint(
-                db, protector=app.state.token_protector, settings=settings
-            )
+            endpoint = await resolve_endpoint(db, protector=app.state.token_protector, settings=settings)
         await run_startup_check(app.state.http, endpoint)
 
     ai_check_task = asyncio.create_task(_startup_ai_check())

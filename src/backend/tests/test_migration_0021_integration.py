@@ -47,8 +47,7 @@ async def _wipe() -> None:
 def _has_table() -> bool:
     rows = asyncio.run(
         _sql(
-            "SELECT 1 FROM information_schema.tables "
-            "WHERE table_schema='public' AND table_name='ai_settings'"
+            "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='ai_settings'"
         )
     )
     return rows == [(1,)]

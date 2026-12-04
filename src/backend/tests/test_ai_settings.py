@@ -84,9 +84,7 @@ async def test_ssrf_refuses_link_local_metadata_and_services() -> None:
         await assert_ai_url_allowed("http://openrouter.ai/api/v1", provider="openrouter")  # http
     with patch("heardloop.delivery.check_destination", new_callable=AsyncMock, return_value=None):
         await assert_ai_url_allowed("https://openrouter.ai/api/v1", provider="openrouter")
-    with patch(
-        "heardloop.delivery.check_destination", new_callable=AsyncMock, return_value=None
-    ) as check:
+    with patch("heardloop.delivery.check_destination", new_callable=AsyncMock, return_value=None) as check:
         await assert_ai_url_allowed(f"http://{LAN}:11434/v1", provider="ollama")
         check.assert_awaited_once()
         assert check.await_args.kwargs.get("allow_private") is True

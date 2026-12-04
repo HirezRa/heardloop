@@ -108,9 +108,7 @@ def endpoint_from_env(settings: Settings) -> AiEndpoint:
     )
 
 
-def endpoint_from_row(
-    row: AiSettingsRow, *, protector: TokenProtector, settings: Settings
-) -> AiEndpoint:
+def endpoint_from_row(row: AiSettingsRow, *, protector: TokenProtector, settings: Settings) -> AiEndpoint:
     key = ""
     if row.api_key_encrypted:
         key = protector.unprotect(row.api_key_encrypted, AI_KEY_CONTEXT)
@@ -130,9 +128,7 @@ async def load_row(db: AsyncSession) -> AiSettingsRow | None:
     return (await db.execute(select(AiSettingsRow).where(AiSettingsRow.id == 1))).scalar_one_or_none()
 
 
-async def resolve_endpoint(
-    db: AsyncSession, *, protector: TokenProtector, settings: Settings
-) -> AiEndpoint:
+async def resolve_endpoint(db: AsyncSession, *, protector: TokenProtector, settings: Settings) -> AiEndpoint:
     row = await load_row(db)
     if row is not None:
         return endpoint_from_row(row, protector=protector, settings=settings)
@@ -262,9 +258,7 @@ async def remove_key(db: AsyncSession, *, user_id: UUID) -> AiSettingsRow | None
     return row
 
 
-def public_settings_view(
-    row: AiSettingsRow | None, env: AiEndpoint
-) -> dict[str, Any]:
+def public_settings_view(row: AiSettingsRow | None, env: AiEndpoint) -> dict[str, Any]:
     if row is not None:
         has_key = bool(row.api_key_encrypted)
         is_cloud = row.provider in CLOUD_AI_PROVIDERS or row.provider == "other"
@@ -304,9 +298,7 @@ async def _read_capped(response: httpx.Response, *, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-async def list_models(
-    http: httpx.AsyncClient, endpoint: AiEndpoint
-) -> list[str]:
+async def list_models(http: httpx.AsyncClient, endpoint: AiEndpoint) -> list[str]:
     """OpenAI ``GET /models``; Ollama falls back to ``GET /api/tags``. Names only, max 200."""
     if not endpoint.base_url:
         raise AssistError("not_configured")

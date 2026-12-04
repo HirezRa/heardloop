@@ -380,9 +380,7 @@ async def ai_assist(body: AssistRequest, access: WriteAccess, request: Request, 
     only; the response is a suggestion the editor can take or leave. Rate-limited per user.
     """
     settings = get_settings()
-    endpoint = await resolve_endpoint(
-        db, protector=request.app.state.token_protector, settings=settings
-    )
+    endpoint = await resolve_endpoint(db, protector=request.app.state.token_protector, settings=settings)
     if not endpoint.ai_configured:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "ai_not_configured")
     if not _assist_allowed(access.principal.user.id, utcnow()):
