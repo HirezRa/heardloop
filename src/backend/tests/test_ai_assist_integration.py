@@ -90,7 +90,12 @@ def test_assist_endpoint_roles_validation_errors_and_rate_limit(
         "foreign_words": [],
     }
     tags = ai_on.post(url, json={"action": "hashtags", "text": "Hi"}, headers=_h(ai_on)).json()
-    assert tags == {"text": None, "hashtags": ["Hiring", "Remote"]}
+    assert tags == {
+        "text": None,
+        "hashtags": ["Hiring", "Remote"],
+        "warnings": [],
+        "foreign_words": [],
+    }
     assert calls[0] == ("improve", "Hi", "friendly")
 
     for bad in (
