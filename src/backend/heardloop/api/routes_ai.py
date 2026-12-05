@@ -46,8 +46,12 @@ from heardloop.timeutil import utcnow
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"], dependencies=[Depends(require_client_header)])
 
 CHECK_INTERVAL_SEC = 10.0
+# Models list: token bucket (capacity 6, refill 6/minute) — separate from check cooldown.
+MODELS_BUCKET_CAPACITY = 6.0
+MODELS_BUCKET_REFILL_PER_SEC = MODELS_BUCKET_CAPACITY / 60.0
 _last_check: dict[uuid.UUID, float] = {}
-_last_models: dict[uuid.UUID, float] = {}
+# user_id -> (tokens remaining, monotonic timestamp of last update)
+_models_bucket: dict[uuid.UUID, tuple[float, float]] = {}
 WorkspaceIdQuery = Annotated[uuid.UUID, Query(description="Workspace that authorises this check")]
 
 _MODEL_RE = re.compile(r"^[A-Za-z0-9._:/\-@]{1,200}$")
@@ -119,11 +123,32 @@ class AiNormalizeOut(Strict):
 
 
 def _rate_limit(bucket: dict[uuid.UUID, float], user_id: uuid.UUID) -> None:
+    """Simple cooldown (check endpoint). Includes Retry-After when limited."""
     now = time.monotonic()
     previous = bucket.get(user_id)
     if previous is not None and (now - previous) < CHECK_INTERVAL_SEC:
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
+        wait = max(1, int(CHECK_INTERVAL_SEC - (now - previous) + 0.999))
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "too_many_requests",
+            headers={"Retry-After": str(wait)},
+        )
     bucket[user_id] = now
+
+
+def _models_rate_limit(user_id: uuid.UUID) -> None:
+    """Token bucket for /models: 6 requests/minute per user (separate from check)."""
+    now = time.monotonic()
+    tokens, last = _models_bucket.get(user_id, (MODELS_BUCKET_CAPACITY, now))
+    tokens = min(MODELS_BUCKET_CAPACITY, tokens + (now - last) * MODELS_BUCKET_REFILL_PER_SEC)
+    if tokens < 1.0:
+        wait = max(1, int((1.0 - tokens) / MODELS_BUCKET_REFILL_PER_SEC + 0.999))
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "too_many_requests",
+            headers={"Retry-After": str(wait)},
+        )
+    _models_bucket[user_id] = (tokens - 1.0, now)
 
 
 def _model_outs(entries: list[ModelEntry]) -> list[AiModelOut]:
@@ -246,9 +271,9 @@ async def ai_models(
     db: Db,
     request: Request,
 ) -> AiModelsOut:
-    """List models from the form values (unsaved). Instance owner; rate-limited per user."""
+    """List models from the form values (unsaved). Instance owner; token-bucket limited per user."""
     await _require_instance_owner(db, principal)
-    _rate_limit(_last_models, principal.user.id)
+    _models_rate_limit(principal.user.id)
     try:
         endpoint = await _endpoint_from_form(body, db=db, protector=_protector(request))
         entries = await list_models(request.app.state.http, endpoint)

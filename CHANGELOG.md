@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.4] - 2026-12-05
+
+AI settings model picker and self rate-limit after v0.17.3 acceptance.
+
+### Fixed
+
+- Model field is always a real ``<select>`` (plus optional filter when there are many models) so
+  the full list is visible; keep "Other name…" for manual entry. The previous ``datalist`` hid
+  options that did not match the saved value.
+- ``/api/v1/ai/models`` uses a per-user token bucket (6/minute), separate from the check cooldown;
+  429 responses include ``Retry-After``. The UI reuses a list fetched in the last 30 seconds and
+  retries once after ``Retry-After`` so opening the card then pressing Check does not fail.
+
 ## [0.17.3] - 2026-12-05
 
 AI settings model switch after save, cleaner assist output, tone row layout.

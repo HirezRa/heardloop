@@ -26,6 +26,8 @@ export class ApiError extends Error {
     public detail: string,
     /** Structured error body when the server sends `detail` as an object ({ code, ... }). */
     public info?: Record<string, unknown>,
+    /** Seconds from a Retry-After response header (429), when present. */
+    public retryAfter?: number,
   ) {
     super(`${status} ${detail}`);
   }
@@ -62,7 +64,10 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     } catch {
       /* body was not JSON */
     }
-    throw new ApiError(res.status, detail, info);
+    const rawRetry = res.headers.get('Retry-After');
+    const parsed = rawRetry != null ? Number.parseInt(rawRetry, 10) : NaN;
+    const retryAfter = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+    throw new ApiError(res.status, detail, info, retryAfter);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
