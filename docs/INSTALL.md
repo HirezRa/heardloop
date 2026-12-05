@@ -401,7 +401,9 @@ AI_MODEL=llama3.1:8b
 ```
 
 and `docker compose up -d api`. A model of this size needs several GB of free memory and answers in seconds to
-a minute on a normal PC; `AI_TIMEOUT_SECONDS` (default 60) is the limit per request.
+a minute on a normal PC; `AI_TIMEOUT_SECONDS` (default 60, max 170) is the limit per assist request.
+The first load of a large model can take longer: `AI_CHECK_TIMEOUT_SECONDS` (default 120, max 170) covers the
+Settings connection check, and nginx allows up to 180 seconds on `/api/v1/ai/` (and the post assist path).
 
 - Ollama on another machine in your network (replace `<that machine>` with the host name or IP):
   `AI_BASE_URL=http://<that machine>:11434/v1`.

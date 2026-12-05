@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from heardloop.ai_assist import ConnectionCheck
+from heardloop.ai_runtime import ModelEntry
 from heardloop.api import routes_ai
 from heardloop.config import get_settings
 from tests.test_auth_integration import PASSWORD, World, login, world  # noqa: F401
@@ -150,3 +151,36 @@ def test_non_instance_owner_cannot_save(client: TestClient, world: World) -> Non
     assert detail == "instance_owner_required" or (
         isinstance(detail, dict) and detail.get("code") == "instance_owner_required"
     )
+
+
+def test_form_check_empty_model_lists_without_not_configured(client: TestClient, world: World) -> None:  # noqa: F811
+    login(client, "owner@example.com")
+    _make_instance_owner(world)
+    h = _h(client)
+    with (
+        patch("heardloop.ai_runtime.assert_ai_url_allowed", new_callable=AsyncMock),
+        patch(
+            "heardloop.api.routes_ai.list_models",
+            new_callable=AsyncMock,
+            return_value=[
+                ModelEntry(id="qwen2.5:7b", label="qwen2.5:7b · 7.6B"),
+                ModelEntry(id="mistral", label="mistral"),
+            ],
+        ),
+    ):
+        check = client.post(
+            "/api/v1/ai/check",
+            headers=h,
+            json={
+                "provider": "ollama",
+                "base_url": "http://192.168.1.10:11434",  # privacy-allow: example
+                "model": "",
+            },
+        )
+    assert check.status_code == 200, check.text
+    body = check.json()
+    assert body["ok"] is True
+    assert body["code"] == "choose_model"
+    assert body["code"] != "not_configured"
+    assert [m["id"] for m in body["models"]] == ["qwen2.5:7b", "mistral"]
+    assert body["models"][0]["label"] == "qwen2.5:7b · 7.6B"

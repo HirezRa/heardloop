@@ -622,6 +622,11 @@ export interface AssistResult {
   text: string | null;
   hashtags: string[];
 }
+export interface AiModelOption {
+  id: string;
+  label: string;
+}
+
 export interface AiCheckResult {
   ok: boolean;
   code: string | null;
@@ -630,6 +635,7 @@ export interface AiCheckResult {
   http_status: number | null;
   latency_ms: number | null;
   detail: string | null;
+  models?: AiModelOption[];
 }
 
 /** Owner only: probe the configured AI server (rate-limited). */
@@ -670,7 +676,7 @@ export const checkAiForm = (body: AiFormBody) =>
   request<AiCheckResult>('POST', '/api/v1/ai/check', body);
 
 export const listAiModels = (body: AiFormBody) =>
-  request<{ models: string[]; normalized_url: string }>('POST', '/api/v1/ai/models', body);
+  request<{ models: AiModelOption[]; normalized_url: string }>('POST', '/api/v1/ai/models', body);
 
 export const normalizeAiUrl = (body: Pick<AiFormBody, 'provider' | 'base_url'>) =>
   request<{ url: string }>('POST', '/api/v1/ai/normalize', {

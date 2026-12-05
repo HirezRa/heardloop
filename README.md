@@ -257,7 +257,7 @@ All settings live in `.env` (git-ignored). `.env.example` lists them all.
 | `UPDATE_CHECK` / `UPDATE_CHECK_REPO` | `true` / `HirezRa/heardloop` | Optional notice when a newer GitHub release exists (never installs from the app) |
 | `PRIVACY_URL` / `ACCESSIBILITY_URL` | empty | Your privacy notice and accessibility statement, linked from the sign-in page and the menu. Templates: [PRIVACY.md](docs/PRIVACY.md), [ACCESSIBILITY.md](docs/ACCESSIBILITY.md). Empty = links to the templates |
 | `AUDIT_IP_RETENTION_DAYS` | `90` | Clear IP addresses from activity-log entries older than this many days (0 = keep until purged) |
-| `AI_BASE_URL` / `AI_MODEL` / `AI_API_KEY` / `AI_TIMEOUT_SECONDS` | empty / empty / empty / `60` | Optional AI writing assistant: an OpenAI-compatible server, e.g. `http://ollama:11434/v1` ([INSTALL §13](docs/INSTALL.md#13-optional-ai-writing-assistant)). Post text is sent there when the assistant is used |
+| `AI_BASE_URL` / `AI_MODEL` / `AI_API_KEY` / `AI_TIMEOUT_SECONDS` / `AI_CHECK_TIMEOUT_SECONDS` | empty / empty / empty / `60` / `120` | Optional AI writing assistant: an OpenAI-compatible server, e.g. `http://ollama:11434/v1` ([INSTALL §13](docs/INSTALL.md#13-optional-ai-writing-assistant)). Post text is sent there when the assistant is used; check timeout covers cold model loads |
 | `BACKUP_DIR` | `./backups` | Host folder for the nightly backup files (git-ignored) |
 | `BACKUP_HOUR_UTC` | `01` | Hour (UTC, 0-23) of the nightly backup |
 | `BACKUP_KEEP_DAYS` / `BACKUP_KEEP_MIN` | `30` / `7` | Delete sets older than this many days, but always keep at least this many good ones |

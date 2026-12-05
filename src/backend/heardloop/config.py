@@ -85,7 +85,9 @@ class Settings(BaseSettings):
     ai_api_key: SecretStr = Field(default=SecretStr(""), alias="AI_API_KEY")
     # Optional; required by some Anthropic organisation keys on the OpenAI-compat endpoint.
     ai_anthropic_workspace_id: str = Field(default="", alias="AI_ANTHROPIC_WORKSPACE_ID")
-    ai_timeout_seconds: float = Field(default=60.0, alias="AI_TIMEOUT_SECONDS", gt=0, le=300)
+    # Both timeouts must stay under nginx ``location ^~ /api/v1/ai/`` proxy_read_timeout (180s).
+    ai_timeout_seconds: float = Field(default=60.0, alias="AI_TIMEOUT_SECONDS", gt=0, le=170)
+    ai_check_timeout_seconds: float = Field(default=120.0, alias="AI_CHECK_TIMEOUT_SECONDS", gt=0, le=170)
 
     # Activity log: clear the IP address of entries older than this many days (hourly, by the worker).
     # 0 = keep them until the owner purges the log.

@@ -12,10 +12,12 @@ import {
   saveAiSettings,
   type AiCheckResult,
   type AiFormBody,
+  type AiModelOption,
   type AiProvider,
   type AiSettingsView,
   type Me,
 } from './api';
+import { mapAiFormError } from './aiErrors';
 import { installAiCheckDocUrl, installDocUrl } from './docsLinks';
 import { LOCALE, t } from './i18n';
 import { currentMembership } from './workspace';
@@ -29,23 +31,48 @@ const KEY_LINKS: Record<string, string> = {
   openai: 'https://platform.openai.com/api-keys',
   anthropic: 'https://console.anthropic.com/settings/keys',
 };
+const MODEL_OTHER = '__other__';
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 429) return t.aiCheck.tooMany;
     if (err.detail === 'instance_owner_required' && Array.isArray(err.info?.workspaces)) {
       const names = (err.info.workspaces as string[]).join(', ');
       return `${t.errors.instance_owner_required} (${names})`;
     }
-    const known = (t.errors as Record<string, string>)[err.detail];
-    if (known) return known;
-    const aiKnown = (t.aiSetup.errors as Record<string, string>)[err.detail];
-    if (aiKnown) return aiKnown;
+    return mapAiFormError(
+      { status: err.status, detail: err.detail },
+      {
+        slowUpstream: t.aiCheck.slowUpstream,
+        chooseModel: t.aiSetup.errors.ai_model_required,
+        unreachable: t.aiCheck.codes.unreachable,
+        tooMany: t.aiCheck.tooMany,
+        generic: t.errors.generic,
+        byDetail: {
+          ...(t.errors as Record<string, string>),
+          ...(t.aiSetup.errors as Record<string, string>),
+          ...(t.aiCheck.codes as Record<string, string>),
+        },
+      },
+    );
   }
-  return t.errors.generic;
+  // fetch() network failure (offline, aborted, nginx 504 without JSON body as TypeError, etc.)
+  return mapAiFormError(
+    { network: true },
+    {
+      slowUpstream: t.aiCheck.slowUpstream,
+      chooseModel: t.aiSetup.errors.ai_model_required,
+      unreachable: t.aiCheck.codes.unreachable,
+      tooMany: t.aiCheck.tooMany,
+      generic: t.errors.generic,
+      byDetail: {},
+    },
+  );
 }
 
 function statusLabel(result: AiCheckResult): string {
+  if (result.ok && result.code === 'choose_model') {
+    return t.aiCheck.serverReachable(result.models?.length ?? 0);
+  }
   if (result.ok) return t.aiCheck.ok;
   const code = result.code ?? '';
   const map = t.aiCheck.codes as Record<string, string>;
@@ -70,7 +97,8 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
   const [baseUrl, setBaseUrl] = useState('');
   const [normalized, setNormalized] = useState<string | null>(null);
   const [model, setModel] = useState('');
-  const [models, setModels] = useState<string[]>([]);
+  const [models, setModels] = useState<AiModelOption[]>([]);
+  const [manualModel, setManualModel] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [replaceKey, setReplaceKey] = useState(false);
@@ -80,7 +108,9 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [slowHint, setSlowHint] = useState(false);
   const [stepUp, setStepUp] = useState<StepUpKind>(null);
+  const slowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -98,6 +128,7 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
       setCloudAck(false);
       setCheckedFp(null);
       setModels([]);
+      setManualModel(false);
     } catch (err) {
       setError(errorText(err));
     }
@@ -115,6 +146,41 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
       .then(setResult)
       .catch(() => undefined);
   }, [isOwner, membership, view]);
+
+  useEffect(() => {
+    return () => {
+      if (slowTimer.current) clearTimeout(slowTimer.current);
+    };
+  }, []);
+
+  function beginBusy() {
+    setBusy(true);
+    setSlowHint(false);
+    setResult(null);
+    if (slowTimer.current) clearTimeout(slowTimer.current);
+    slowTimer.current = setTimeout(() => setSlowHint(true), 5000);
+  }
+
+  function endBusy() {
+    setBusy(false);
+    setSlowHint(false);
+    if (slowTimer.current) {
+      clearTimeout(slowTimer.current);
+      slowTimer.current = null;
+    }
+  }
+
+  function applyModels(listed: AiModelOption[]) {
+    setModels(listed);
+    if (!model.trim() && listed.length === 1) {
+      setModel(listed[0].id);
+      setManualModel(false);
+    } else if (model.trim() && listed.some((m) => m.id === model.trim())) {
+      setManualModel(false);
+    } else if (model.trim() && listed.length > 0 && !listed.some((m) => m.id === model.trim())) {
+      setManualModel(true);
+    }
+  }
 
   const formBody = useMemo((): AiFormBody => {
     const keep = Boolean(view?.has_api_key && !replaceKey && !apiKey);
@@ -152,20 +218,27 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
 
   async function runFormCheck() {
     if (!view?.can_edit) return;
-    setBusy(true);
+    beginBusy();
     setError('');
     setMsg('');
     try {
       const body = formBody;
       const check = await checkAiForm(body);
       setResult(check);
+      if (check.models && check.models.length > 0) {
+        applyModels(check.models);
+      }
+      if (check.ok && check.code === 'choose_model') {
+        setCheckedFp(null);
+        if (!normalized) setNormalized(body.base_url.trim() || null);
+        return;
+      }
       if (check.ok) {
         setCheckedFp(formFingerprint(body));
         try {
           const listed = await listAiModels(body);
-          setModels(listed.models);
+          applyModels(listed.models);
           setNormalized(listed.normalized_url);
-          if (!model.trim() && listed.models.length === 1) setModel(listed.models[0]);
         } catch {
           /* check succeeded; model list is optional */
         }
@@ -176,12 +249,12 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
       setCheckedFp(null);
       setError(errorText(err));
     } finally {
-      setBusy(false);
+      endBusy();
     }
   }
 
   async function confirmStepUp(password: string, code: string): Promise<string | null> {
-    setBusy(true);
+    beginBusy();
     setError('');
     try {
       if (stepUp === 'save') {
@@ -210,7 +283,7 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
     } catch (err) {
       return errorText(err);
     } finally {
-      setBusy(false);
+      endBusy();
     }
   }
 
@@ -223,14 +296,21 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
     view?.has_api_key && view.api_key_last4
       ? t.aiSetup.keySaved(view.api_key_last4)
       : null;
+  const selectValue = manualModel
+    ? MODEL_OTHER
+    : models.some((m) => m.id === model)
+      ? model
+      : model
+        ? MODEL_OTHER
+        : '';
 
   return (
-    <section className="card" style={{ marginTop: '1.25rem' }}>
+    <section className="card ai-setup" style={{ marginTop: '1.25rem' }}>
       <h2>{t.aiCheck.title}</h2>
       <p className="muted">{t.aiSetup.hint}</p>
       {view && (
         <p className="muted small" role="status">
-          {sourceLabel}
+          <bdi>{sourceLabel}</bdi>
           {view.host && (
             <>
               {' · '}
@@ -269,7 +349,7 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
       )}
 
       {view?.can_edit && (
-        <div className="stack" style={{ gap: '0.75rem' }}>
+        <div className="stack ai-setup-fields" style={{ gap: '0.75rem' }}>
           <div className="row gap" role="group" aria-label={t.aiSetup.modeLabel}>
             <button
               type="button"
@@ -296,8 +376,8 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
           </div>
 
           {mode === 'local' && (
-            <label>
-              {t.aiSetup.address}
+            <label className="ai-field">
+              <span className="ai-field-label">{t.aiSetup.address}</span>
               <input
                 dir="ltr"
                 placeholder="http://192.168.1.186:11434" // privacy-allow: example LAN
@@ -311,8 +391,8 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
               />
               <span className="muted small">{t.aiSetup.addressHint}</span>
               {normalized && (
-                <span className="muted small" dir="ltr">
-                  {t.aiSetup.normalized}: {normalized}
+                <span className="muted small ai-field-full">
+                  {t.aiSetup.fullAddress}: <bdi dir="ltr">{normalized}</bdi>
                 </span>
               )}
             </label>
@@ -320,8 +400,8 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
 
           {mode === 'cloud' && (
             <>
-              <label>
-                {t.aiSetup.provider}
+              <label className="ai-field">
+                <span className="ai-field-label">{t.aiSetup.provider}</span>
                 <select
                   value={provider}
                   onChange={(e) => {
@@ -337,8 +417,8 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
                 </select>
               </label>
               {(provider === 'other' || provider === 'openrouter' || provider === 'openai' || provider === 'anthropic') && (
-                <label>
-                  {t.aiSetup.baseUrl}
+                <label className="ai-field">
+                  <span className="ai-field-label">{t.aiSetup.baseUrl}</span>
                   <input
                     dir="ltr"
                     placeholder={provider === 'other' ? 'https://example.com/v1' : t.aiSetup.baseUrlOptional}
@@ -351,17 +431,16 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
                     autoComplete="off"
                   />
                   {normalized && (
-                    <span className="muted small" dir="ltr">
-                      {t.aiSetup.normalized}: {normalized}
+                    <span className="muted small ai-field-full">
+                      {t.aiSetup.fullAddress}: <bdi dir="ltr">{normalized}</bdi>
                     </span>
                   )}
                 </label>
               )}
-              <label>
-                {t.aiSetup.apiKey}
+              <label className="ai-field">
+                <span className="ai-field-label">{t.aiSetup.apiKey}</span>
                 {keyHint && !replaceKey && (
                   <span className="muted small">
-                    {' '}
                     {keyHint}{' '}
                     <button type="button" className="link" onClick={() => setReplaceKey(true)}>
                       {t.aiSetup.replaceKey}
@@ -398,8 +477,8 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
             </>
           )}
 
-          <label>
-            {t.aiSetup.model}
+          <label className="ai-field">
+            <span className="ai-field-label">{t.aiSetup.model}</span>
             {models.length > 10 ? (
               <>
                 <input
@@ -408,32 +487,59 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
                   value={model}
                   onChange={(e) => {
                     setModel(e.target.value);
+                    setManualModel(true);
                     setCheckedFp(null);
                   }}
+                  placeholder={t.aiSetup.pickModel}
                   autoComplete="off"
                 />
                 <datalist id="ai-model-list">
                   {models.map((m) => (
-                    <option key={m} value={m} />
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
                   ))}
                 </datalist>
               </>
             ) : models.length > 0 ? (
-              <select
-                dir="ltr"
-                value={model}
-                onChange={(e) => {
-                  setModel(e.target.value);
-                  setCheckedFp(null);
-                }}
-              >
-                <option value="">{t.aiSetup.pickModel}</option>
-                {models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+              <>
+                <select
+                  dir="ltr"
+                  value={selectValue}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === MODEL_OTHER) {
+                      setManualModel(true);
+                      setCheckedFp(null);
+                      return;
+                    }
+                    setManualModel(false);
+                    setModel(v);
+                    setCheckedFp(null);
+                  }}
+                >
+                  <option value="">{t.aiSetup.pickModel}</option>
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                  <option value={MODEL_OTHER}>{t.aiSetup.modelOther}</option>
+                </select>
+                {(manualModel || selectValue === MODEL_OTHER) && (
+                  <input
+                    dir="ltr"
+                    value={model}
+                    onChange={(e) => {
+                      setModel(e.target.value);
+                      setManualModel(true);
+                      setCheckedFp(null);
+                    }}
+                    placeholder={t.aiSetup.modelManual}
+                    autoComplete="off"
+                  />
+                )}
+              </>
             ) : (
               <input
                 dir="ltr"
@@ -446,26 +552,17 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
                 autoComplete="off"
               />
             )}
-            {models.length > 0 && models.length <= 10 && (
-              <input
-                className="muted"
-                style={{ marginTop: '0.35rem' }}
-                dir="ltr"
-                value={model}
-                onChange={(e) => {
-                  setModel(e.target.value);
-                  setCheckedFp(null);
-                }}
-                placeholder={t.aiSetup.modelManual}
-                autoComplete="off"
-              />
-            )}
           </label>
 
+          {slowHint && busy && (
+            <p className="muted small" role="status">
+              {t.aiCheck.loadingModel}
+            </p>
+          )}
           {result && (
             <p role="status">
               <strong className={result.ok ? 'ok' : 'error'}>{statusLabel(result)}</strong>
-              {result.host && (
+              {result.code !== 'choose_model' && result.host && (
                 <>
                   {' · '}
                   <bdi dir="ltr">{result.host}</bdi>
@@ -524,11 +621,11 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
             disabled={busy || !view?.configured || !membership}
             onClick={() => {
               if (!membership) return;
-              setBusy(true);
+              beginBusy();
               void checkAiConnection(membership.workspace_id)
                 .then(setResult)
                 .catch((err) => setError(errorText(err)))
-                .finally(() => setBusy(false));
+                .finally(() => endBusy());
             }}
           >
             {busy ? t.aiCheck.checking : t.aiCheck.checkNow}
