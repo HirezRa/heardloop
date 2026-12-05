@@ -15,10 +15,12 @@ import secrets
 import time
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 import httpx
 
-from heardloop.config import Settings
+# Settings or AiEndpoint (duck-typed: ai_provider, ai_effective_base_url, …).
+AiSettingsLike = Any
 
 log = logging.getLogger("heardloop.ai")
 
@@ -170,7 +172,7 @@ def parse_hashtags(raw: str) -> list[str]:
 
 
 def build_request(
-    settings: Settings, messages: list[dict[str, str]]
+    settings: AiSettingsLike, messages: list[dict[str, str]]
 ) -> tuple[str, dict[str, str], dict[str, object]]:
     """URL, headers and JSON body for one `/chat/completions` call.
 
@@ -248,7 +250,7 @@ async def _read_capped(response: httpx.Response, *, limit: int = MAX_RESPONSE_BY
     return b"".join(chunks)
 
 
-async def _complete(http: httpx.AsyncClient, settings: Settings, messages: list[dict[str, str]]) -> str:
+async def _complete(http: httpx.AsyncClient, settings: AiSettingsLike, messages: list[dict[str, str]]) -> str:
     url, headers, payload = build_request(settings, messages)
     key = settings.ai_api_key.get_secret_value()
     try:
@@ -284,7 +286,7 @@ async def _complete(http: httpx.AsyncClient, settings: Settings, messages: list[
     return content
 
 
-async def check_connection(http: httpx.AsyncClient, settings: Settings) -> ConnectionCheck:
+async def check_connection(http: httpx.AsyncClient, settings: AiSettingsLike) -> ConnectionCheck:
     """One cheap request with a fixed prompt. Never logs or returns the key, prompt or post text."""
     host = settings.ai_host
     model = settings.ai_model or None
@@ -346,7 +348,7 @@ async def check_connection(http: httpx.AsyncClient, settings: Settings) -> Conne
     )
 
 
-async def run_startup_check(http: httpx.AsyncClient, settings: Settings) -> None:
+async def run_startup_check(http: httpx.AsyncClient, settings: AiSettingsLike) -> None:
     """Background: log one line; must not raise into the lifespan."""
     try:
         result = await check_connection(http, settings)
@@ -373,7 +375,7 @@ async def run_startup_check(http: httpx.AsyncClient, settings: Settings) -> None
 
 async def assist(
     http: httpx.AsyncClient,
-    settings: Settings,
+    settings: AiSettingsLike,
     action: AssistAction,
     text: str,
     tone: AssistTone | None = None,

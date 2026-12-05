@@ -639,6 +639,60 @@ export const checkAiConnection = (workspaceId: string) =>
     `/api/v1/ai/check?workspace_id=${encodeURIComponent(workspaceId)}`,
   );
 
+export type AiProvider = 'ollama' | 'openrouter' | 'openai' | 'anthropic' | 'other';
+
+export interface AiSettingsView {
+  source: 'settings' | 'env';
+  provider: AiProvider | string | null;
+  base_url: string | null;
+  model: string | null;
+  has_api_key: boolean;
+  api_key_last4: string | null;
+  configured: boolean;
+  host: string | null;
+  updated_at: string | null;
+  can_edit: boolean;
+  instance_owner: boolean;
+  unowned_workspaces: string[];
+}
+
+export interface AiFormBody {
+  provider: string;
+  base_url: string;
+  model: string;
+  api_key?: string | null;
+  keep_existing_key?: boolean;
+}
+
+export const getAiSettings = () => request<AiSettingsView>('GET', '/api/v1/ai/settings');
+
+export const checkAiForm = (body: AiFormBody) =>
+  request<AiCheckResult>('POST', '/api/v1/ai/check', body);
+
+export const listAiModels = (body: AiFormBody) =>
+  request<{ models: string[]; normalized_url: string }>('POST', '/api/v1/ai/models', body);
+
+export const normalizeAiUrl = (body: Pick<AiFormBody, 'provider' | 'base_url'>) =>
+  request<{ url: string }>('POST', '/api/v1/ai/normalize', {
+    provider: body.provider,
+    base_url: body.base_url,
+    model: '',
+  });
+
+export const saveAiSettings = (
+  body: AiFormBody & {
+    mfa_code: string;
+    current_password?: string;
+    cloud_acknowledged?: boolean;
+  },
+) => request<AiSettingsView>('PUT', '/api/v1/ai/settings', body);
+
+export const resetAiSettings = (body: { mfa_code: string; current_password: string }) =>
+  request<AiSettingsView>('POST', '/api/v1/ai/settings/reset', body);
+
+export const removeAiKey = (body: { mfa_code: string; current_password: string }) =>
+  request<AiSettingsView>('POST', '/api/v1/ai/settings/remove-key', body);
+
 /** Optional AI help on the editor text. Nothing is stored; 503 ai_not_configured when the owner has not set it up. */
 export const aiAssist = (id: string, action: AssistAction, text: string, tone?: AssistTone) =>
   request<AssistResult>('POST', `${posts(id)}/assist`, tone ? { action, text, tone } : { action, text });

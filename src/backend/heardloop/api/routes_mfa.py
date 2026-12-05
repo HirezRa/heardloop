@@ -198,7 +198,7 @@ async def verify(
     )
     await db.commit()
     set_session_cookie(response, result.token, absolute)
-    return await _me(db, user, result.session.csrf_token)
+    return await _me(db, user, result.session.csrf_token, request=request)
 
 
 @router.post("/setup")

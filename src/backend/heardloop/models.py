@@ -404,6 +404,20 @@ class AppMeta(Base):
     updated_at: Mapped[datetime] = _ts()
 
 
+class AiSettingsRow(Base):
+    """Singleton installation AI settings from the UI (wins over .env when present)."""
+
+    __tablename__ = "ai_settings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)  # always 1
+    provider: Mapped[str] = mapped_column(String(32))
+    base_url: Mapped[str] = mapped_column(String(512))
+    model: Mapped[str] = mapped_column(String(200))
+    api_key_encrypted: Mapped[str | None] = mapped_column(Text)
+    api_key_last4: Mapped[str | None] = mapped_column(String(4))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = _ts()
+
+
 class Notification(Base):
     """One message for one user. In-app always; e-mail is delivered by the worker (outbox)."""
 

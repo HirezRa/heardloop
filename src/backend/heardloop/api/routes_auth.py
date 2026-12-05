@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select
 
 from heardloop import audit
+from heardloop.ai_runtime import resolve_endpoint
 from heardloop.api.deps import (
     SESSION_COOKIE,
     SESSION_COOKIE_HOST,
@@ -39,6 +40,7 @@ from heardloop.auth.service import (
 )
 from heardloop.config import get_settings
 from heardloop.models import Membership, User, UserSession, Workspace
+from heardloop.security.crypto import TokenProtector
 from heardloop.security.passwords import (
     PasswordPolicyError,
     hash_password_async,
@@ -52,7 +54,7 @@ log = logging.getLogger("heardloop.auth")
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"], dependencies=[Depends(require_client_header)])
 
 
-async def _me(db: Db, user: User, csrf_token: str) -> MeOut:
+async def _me(db: Db, user: User, csrf_token: str, *, request: Request | None = None) -> MeOut:
     rows = (
         await db.execute(
             select(Membership, Workspace)
@@ -66,14 +68,23 @@ async def _me(db: Db, user: User, csrf_token: str) -> MeOut:
     if prefs.workspace_id is not None and prefs.workspace_id not in member_ids:
         # Left that workspace: drop the stale choice so clients do not keep selecting it.
         prefs = prefs.model_copy(update={"workspace_id": None})
+    settings = get_settings()
+    if request is not None and hasattr(request.app.state, "token_protector"):
+        protector: TokenProtector = request.app.state.token_protector
+        endpoint = await resolve_endpoint(db, protector=protector, settings=settings)
+        ai_assist = endpoint.ai_configured
+        ai_host = endpoint.ai_host
+    else:
+        ai_assist = settings.ai_configured
+        ai_host = settings.ai_host
     return MeOut(
         user=UserOut(id=user.id, email=user.email, display_name=user.display_name, locale=user.locale),
         memberships=[MembershipOut(workspace_id=w.id, workspace_name=w.name, role=m.role) for m, w in rows],
         csrf_token=csrf_token,
         mfa_enabled=user.mfa_enabled_at is not None,
         ui_prefs=prefs,
-        ai_assist=get_settings().ai_configured,
-        ai_host=get_settings().ai_host,
+        ai_assist=ai_assist,
+        ai_host=ai_host,
     )
 
 
@@ -189,7 +200,7 @@ async def login(body: LoginRequest, request: Request, response: Response, db: Db
     await db.commit()
     set_session_cookie(response, result.token, absolute)
     log.info("Login succeeded", extra={"user_id": str(user.id)})
-    return await _me(db, user, result.session.csrf_token)
+    return await _me(db, user, result.session.csrf_token, request=request)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -208,8 +219,8 @@ async def logout(principal: CurrentPrincipal, request: Request, response: Respon
 
 
 @router.get("/me")
-async def me(principal: CurrentPrincipal, db: Db) -> MeOut:
-    return await _me(db, principal.user, principal.session.csrf_token)
+async def me(principal: CurrentPrincipal, db: Db, request: Request) -> MeOut:
+    return await _me(db, principal.user, principal.session.csrf_token, request=request)
 
 
 @router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
