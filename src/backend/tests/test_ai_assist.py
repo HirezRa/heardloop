@@ -122,10 +122,7 @@ def test_clean_output_strips_junk_and_flags_foreign_script() -> None:
     he_suffix = " \u05e9\u05dc\u05e0\u05d5 \u05d1\u05e2\u05d1\u05d5\u05d3\u05d4"
     ar_tag = "\u0627\u0644\u0645\u0647\u0646\u064a"
     he_tag = "\u05ea\u05e8\u05d1\u05d5\u05ea_\u05d4"
-    bad = (
-        f"{he_prefix}exp\u00e9rience{he_suffix} "
-        f"#BIZTALK\u2019# AI \u2019# {ar_tag} # {he_tag}...\"<"
-    )
+    bad = f'{he_prefix}exp\u00e9rience{he_suffix} #BIZTALK\u2019# AI \u2019# {ar_tag} # {he_tag}..."<'
     result = clean_output(bad, source, AssistAction.IMPROVE)
     assert result.text is not None
     assert "#" not in result.text
@@ -139,10 +136,7 @@ def test_clean_output_strips_junk_and_flags_foreign_script() -> None:
     assert clean_he.warnings == () and clean_he.foreign_words == ()
 
     # Plain ASCII brands next to Hebrew are allowed.
-    mixed_src = (
-        "\u05e2\u05d5\u05d1\u05d3\u05d9\u05dd \u05e2\u05dd LinkedIn "
-        "\u05d5-AI \u05d9\u05d7\u05d3"
-    )
+    mixed_src = "\u05e2\u05d5\u05d1\u05d3\u05d9\u05dd \u05e2\u05dd LinkedIn \u05d5-AI \u05d9\u05d7\u05d3"
     mixed = clean_output(mixed_src, source, AssistAction.IMPROVE)
     assert mixed.warnings == ()
     assert "LinkedIn" in (mixed.text or "")
