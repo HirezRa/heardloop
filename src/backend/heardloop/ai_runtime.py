@@ -41,6 +41,14 @@ class AiUrlError(ValueError):
     """Stable code in ``args[0]`` for the API (e.g. ``invalid_ai_url``)."""
 
 
+@dataclass(frozen=True, slots=True)
+class ModelEntry:
+    """One selectable model: stable id for the form, label for the picker."""
+
+    id: str
+    label: str
+
+
 @dataclass(frozen=True)
 class AiEndpoint:
     """What ``build_request`` / ``check_connection`` / ``assist`` need (Settings-compatible)."""
@@ -52,6 +60,7 @@ class AiEndpoint:
     anthropic_workspace_id: str = ""
     app_base_url: str = "http://localhost:8380"
     timeout_seconds: float = 60.0
+    check_timeout_seconds: float = 120.0
     source: str = "env"  # env | settings
 
     @property
@@ -79,6 +88,10 @@ class AiEndpoint:
         return self.timeout_seconds
 
     @property
+    def ai_check_timeout_seconds(self) -> float:
+        return self.check_timeout_seconds
+
+    @property
     def ai_is_cloud(self) -> bool:
         return self.provider in CLOUD_AI_PROVIDERS or self.provider == "other"
 
@@ -90,6 +103,11 @@ class AiEndpoint:
 
     @property
     def ai_host(self) -> str | None:
+        if not self.base_url:
+            return None
+        # Host for form checks even when model is still empty (Prompt 52).
+        if not self.model and not self.ai_is_cloud:
+            return urlparse(self.base_url).netloc or None
         if not self.ai_configured:
             return None
         return urlparse(self.base_url).netloc or None
@@ -104,6 +122,7 @@ def endpoint_from_env(settings: Settings) -> AiEndpoint:
         anthropic_workspace_id=settings.ai_anthropic_workspace_id,
         app_base_url=settings.app_base_url,
         timeout_seconds=settings.ai_timeout_seconds,
+        check_timeout_seconds=settings.ai_check_timeout_seconds,
         source="env",
     )
 
@@ -120,6 +139,7 @@ def endpoint_from_row(row: AiSettingsRow, *, protector: TokenProtector, settings
         anthropic_workspace_id=settings.ai_anthropic_workspace_id,
         app_base_url=settings.app_base_url,
         timeout_seconds=settings.ai_timeout_seconds,
+        check_timeout_seconds=settings.ai_check_timeout_seconds,
         source="settings",
     )
 
@@ -298,8 +318,42 @@ async def _read_capped(response: httpx.Response, *, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-async def list_models(http: httpx.AsyncClient, endpoint: AiEndpoint) -> list[str]:
-    """OpenAI ``GET /models``; Ollama falls back to ``GET /api/tags``. Names only, max 200."""
+def _dedupe_models(entries: list[ModelEntry]) -> list[ModelEntry]:
+    seen: set[str] = set()
+    out: list[ModelEntry] = []
+    for entry in sorted(entries, key=lambda e: e.id.lower()):
+        key = entry.id.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(entry)
+        if len(out) >= MAX_MODELS:
+            break
+    return out
+
+
+def ollama_model_entry(item: dict[str, object]) -> ModelEntry | None:
+    """Filter Ollama tag rows: keep completion models; label with parameter size when present."""
+    name = item.get("name") or item.get("model")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    mid = name.strip()
+    caps = item.get("capabilities")
+    # Newer Ollama: hide embedding-only (and anything without completion).
+    if isinstance(caps, list) and caps and "completion" not in caps:
+        return None
+    details = item.get("details")
+    size = None
+    if isinstance(details, dict):
+        raw_size = details.get("parameter_size")
+        if isinstance(raw_size, str) and raw_size.strip():
+            size = raw_size.strip()
+    label = f"{mid} · {size}" if size else mid
+    return ModelEntry(id=mid, label=label)
+
+
+async def list_models(http: httpx.AsyncClient, endpoint: AiEndpoint) -> list[ModelEntry]:
+    """OpenAI ``GET /models``; Ollama falls back to ``GET /api/tags``. Max 200."""
     if not endpoint.base_url:
         raise AssistError("not_configured")
     key = endpoint.api_key
@@ -307,7 +361,7 @@ async def list_models(http: httpx.AsyncClient, endpoint: AiEndpoint) -> list[str
     if key:
         headers["Authorization"] = f"Bearer {key}"
     base = endpoint.base_url.rstrip("/")
-    names: list[str] = []
+    entries: list[ModelEntry] = []
     try:
         async with http.stream(
             "GET",
@@ -320,16 +374,19 @@ async def list_models(http: httpx.AsyncClient, endpoint: AiEndpoint) -> list[str
                 body = await _read_capped(response, limit=MAX_RESPONSE_BYTES)
                 data = json.loads(body)
                 for item in data.get("data") or []:
-                    mid = item.get("id") if isinstance(item, dict) else None
+                    if not isinstance(item, dict):
+                        continue
+                    mid = item.get("id")
                     if isinstance(mid, str) and mid.strip():
-                        names.append(mid.strip())
+                        name = mid.strip()
+                        entries.append(ModelEntry(id=name, label=name))
             elif response.is_redirect:
                 raise AssistError("provider_error")
             else:
                 err_body = await _read_capped(response, limit=MAX_ERROR_BODY_BYTES)
                 # Ollama without /v1/models: try tags
                 if endpoint.provider == "ollama" and response.status_code in (404, 405):
-                    names = await _ollama_tags(http, base, headers, endpoint.timeout_seconds)
+                    entries = await _ollama_tags(http, base, headers, endpoint.timeout_seconds)
                 else:
                     raise AssistError(
                         classify_http_status(response.status_code),
@@ -345,25 +402,15 @@ async def list_models(http: httpx.AsyncClient, endpoint: AiEndpoint) -> list[str
     except (ValueError, TypeError, KeyError):
         raise AssistError("bad_response") from None
 
-    if not names and endpoint.provider == "ollama":
-        names = await _ollama_tags(http, base, headers, endpoint.timeout_seconds)
+    if not entries and endpoint.provider == "ollama":
+        entries = await _ollama_tags(http, base, headers, endpoint.timeout_seconds)
 
-    # unique, sorted, capped
-    seen: set[str] = set()
-    out: list[str] = []
-    for n in sorted(names, key=str.lower):
-        if n.lower() in seen:
-            continue
-        seen.add(n.lower())
-        out.append(n)
-        if len(out) >= MAX_MODELS:
-            break
-    return out
+    return _dedupe_models(entries)
 
 
 async def _ollama_tags(
     http: httpx.AsyncClient, base_v1: str, headers: dict[str, str], timeout_seconds: float
-) -> list[str]:
+) -> list[ModelEntry]:
     # http://host:11434/v1 -> http://host:11434/api/tags
     root = re.sub(r"/v1$", "", base_v1.rstrip("/"))
     try:
@@ -391,10 +438,10 @@ async def _ollama_tags(
         raise AssistError("unreachable") from None
     except (ValueError, TypeError):
         raise AssistError("bad_response") from None
-    names: list[str] = []
+    entries: list[ModelEntry] = []
     for item in data.get("models") or []:
         if isinstance(item, dict):
-            name = item.get("name") or item.get("model")
-            if isinstance(name, str) and name.strip():
-                names.append(name.strip())
-    return names
+            entry = ollama_model_entry(item)
+            if entry is not None:
+                entries.append(entry)
+    return entries

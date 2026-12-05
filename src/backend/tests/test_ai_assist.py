@@ -104,6 +104,13 @@ def test_clean_output() -> None:
     assert len(clean_output("a" * 5000)) == ai_assist.MAX_OUTPUT_CHARS
 
 
+def test_strip_thinking_blocks() -> None:
+    raw = "<think>\nscratch pad\n</think>\nOK answer"
+    assert ai_assist.strip_thinking(raw) == "OK answer"
+    assert clean_output(raw) == "OK answer"
+    assert clean_output("<think>only</think>") == ""
+
+
 def test_parse_hashtags() -> None:
     raw = "#Leadership #AI #ai #Product_Management #one #two #three"
     assert parse_hashtags(raw) == ["Leadership", "AI", "Product_Management", "one", "two"]
@@ -235,6 +242,7 @@ def test_build_request_shape_and_key() -> None:
     assert payload["model"] == "llama3.1:8b"
     assert payload["temperature"] == 0.4 and payload["max_tokens"] == ai_assist.MAX_TOKENS
     assert payload["stream"] is False
+    assert payload["think"] is False
     assert "max_completion_tokens" not in payload
 
 
@@ -266,6 +274,10 @@ def test_build_request_per_provider(
     assert token_key in payload and payload[token_key] == ai_assist.MAX_TOKENS
     if expect_temp:
         assert payload["temperature"] == 0.4
+    if provider == "ollama":
+        assert payload.get("think") is False
+    else:
+        assert "think" not in payload
     if extra_header == "HTTP-Referer":
         assert headers.get("HTTP-Referer") and headers.get("X-Title") == "Heardloop"
     if extra_header == "anthropic-workspace-id":

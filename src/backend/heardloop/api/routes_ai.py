@@ -20,6 +20,7 @@ from heardloop.ai_runtime import (
     PROVIDERS,
     AiEndpoint,
     AiUrlError,
+    ModelEntry,
     assert_ai_url_allowed,
     endpoint_from_env,
     list_models,
@@ -52,6 +53,11 @@ WorkspaceIdQuery = Annotated[uuid.UUID, Query(description="Workspace that author
 _MODEL_RE = re.compile(r"^[A-Za-z0-9._:/\-@]{1,200}$")
 
 
+class AiModelOut(Strict):
+    id: str
+    label: str
+
+
 class AiCheckOut(Strict):
     ok: bool
     code: str | None = None
@@ -60,6 +66,7 @@ class AiCheckOut(Strict):
     http_status: int | None = None
     latency_ms: int | None = None
     detail: str | None = None
+    models: list[AiModelOut] = Field(default_factory=list)
 
 
 class AiSettingsOut(Strict):
@@ -103,7 +110,7 @@ class AiRemoveKeyIn(Strict):
 
 
 class AiModelsOut(Strict):
-    models: list[str]
+    models: list[AiModelOut]
     normalized_url: str
 
 
@@ -119,7 +126,11 @@ def _rate_limit(bucket: dict[uuid.UUID, float], user_id: uuid.UUID) -> None:
     bucket[user_id] = now
 
 
-def _out(result: ConnectionCheck) -> AiCheckOut:
+def _model_outs(entries: list[ModelEntry]) -> list[AiModelOut]:
+    return [AiModelOut(id=e.id, label=e.label) for e in entries]
+
+
+def _out(result: ConnectionCheck, *, models: list[ModelEntry] | None = None) -> AiCheckOut:
     return AiCheckOut(
         ok=result.ok,
         code=result.code,
@@ -128,6 +139,7 @@ def _out(result: ConnectionCheck) -> AiCheckOut:
         http_status=result.http_status,
         latency_ms=result.latency_ms,
         detail=result.detail,
+        models=_model_outs(models or []),
     )
 
 
@@ -184,6 +196,7 @@ async def _endpoint_from_form(
         anthropic_workspace_id=settings.ai_anthropic_workspace_id,
         app_base_url=settings.app_base_url,
         timeout_seconds=settings.ai_timeout_seconds,
+        check_timeout_seconds=settings.ai_check_timeout_seconds,
         source="settings",
     )
 
@@ -238,12 +251,12 @@ async def ai_models(
     _rate_limit(_last_models, principal.user.id)
     try:
         endpoint = await _endpoint_from_form(body, db=db, protector=_protector(request))
-        names = await list_models(request.app.state.http, endpoint)
+        entries = await list_models(request.app.state.http, endpoint)
     except AiUrlError as exc:
         raise _url_http(exc) from None
     except AssistError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, exc.code) from None
-    return AiModelsOut(models=names, normalized_url=endpoint.base_url)
+    return AiModelsOut(models=_model_outs(entries), normalized_url=endpoint.base_url)
 
 
 @router.api_route("/check", methods=["GET", "POST"])
@@ -268,14 +281,30 @@ async def ai_check(
         except Exception:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_body") from None
         if not endpoint.model:
+            # Address present, model empty: list models so the UI can pick one (never not_configured).
+            started = time.monotonic()
+            try:
+                entries = await list_models(request.app.state.http, endpoint)
+            except AssistError as exc:
+                return AiCheckOut(
+                    ok=False,
+                    code=exc.code,
+                    host=urlparse(endpoint.base_url).netloc or None,
+                    model=None,
+                    http_status=exc.http_status,
+                    latency_ms=int((time.monotonic() - started) * 1000),
+                    detail=exc.detail,
+                    models=[],
+                )
             return AiCheckOut(
-                ok=False,
-                code="not_configured",
+                ok=True,
+                code="choose_model",
                 host=urlparse(endpoint.base_url).netloc or None,
                 model=None,
-                http_status=None,
-                latency_ms=None,
+                http_status=200,
+                latency_ms=int((time.monotonic() - started) * 1000),
                 detail=None,
+                models=_model_outs(entries),
             )
         result = await check_connection(request.app.state.http, endpoint)
         return _out(result)

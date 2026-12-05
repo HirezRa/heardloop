@@ -40,6 +40,7 @@ _FENCE = re.compile(r"^```[a-zA-Z]*\n(.*?)\n```$", re.DOTALL)
 _FENCE_TAG_OPEN = re.compile(r"\A<<<[0-9a-f]{8}\n?")
 _FENCE_TAG_CLOSE = re.compile(r"\n?[0-9a-f]{8}>>>\Z")
 _WHITESPACE = re.compile(r"\s+")
+_THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
 class AssistAction(StrEnum):
@@ -141,9 +142,14 @@ def build_messages(action: AssistAction, text: str, tone: AssistTone | None) -> 
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
+def strip_thinking(raw: str) -> str:
+    """Remove Ollama thinking-model scratch blocks before the answer is used."""
+    return _THINK_BLOCK.sub("", raw).strip()
+
+
 def clean_output(raw: str) -> str:
     """Plain text the editor can take as it is: no control characters, no wrapping fence or quotes, capped."""
-    value = raw.replace("\r\n", "\n").replace("\r", "\n").strip()
+    value = strip_thinking(raw.replace("\r\n", "\n").replace("\r", "\n")).strip()
     fenced = _FENCE.match(value)
     if fenced:
         value = fenced.group(1).strip()
@@ -204,6 +210,8 @@ def build_request(
     elif provider == "ollama":
         payload["temperature"] = 0.4
         payload["max_tokens"] = MAX_TOKENS
+        # Thinking models (gemma4, DictaLM-Thinking, …): skip the scratch pad; strip leftovers too.
+        payload["think"] = False
     else:
         # openrouter / anthropic: omit temperature (Claude rejects values below 1).
         payload["max_tokens"] = MAX_TOKENS
@@ -250,16 +258,23 @@ async def _read_capped(response: httpx.Response, *, limit: int = MAX_RESPONSE_BY
     return b"".join(chunks)
 
 
-async def _complete(http: httpx.AsyncClient, settings: AiSettingsLike, messages: list[dict[str, str]]) -> str:
+async def _complete(
+    http: httpx.AsyncClient,
+    settings: AiSettingsLike,
+    messages: list[dict[str, str]],
+    *,
+    timeout_seconds: float | None = None,
+) -> str:
     url, headers, payload = build_request(settings, messages)
     key = settings.ai_api_key.get_secret_value()
+    timeout = float(timeout_seconds if timeout_seconds is not None else settings.ai_timeout_seconds)
     try:
         async with http.stream(
             "POST",
             url,
             json=payload,
             headers=headers,
-            timeout=httpx.Timeout(settings.ai_timeout_seconds, connect=10.0),
+            timeout=httpx.Timeout(timeout, connect=10.0),
             follow_redirects=False,
         ) as response:
             if response.status_code != 200:
@@ -283,7 +298,14 @@ async def _complete(http: httpx.AsyncClient, settings: AiSettingsLike, messages:
         raise AssistError("bad_response") from None
     if not isinstance(content, str):
         raise AssistError("bad_response")
-    return content
+    return strip_thinking(content)
+
+
+def _check_timeout(settings: AiSettingsLike) -> float:
+    value = getattr(settings, "ai_check_timeout_seconds", None)
+    if value is None:
+        return float(settings.ai_timeout_seconds)
+    return float(value)
 
 
 async def check_connection(http: httpx.AsyncClient, settings: AiSettingsLike) -> ConnectionCheck:
@@ -300,11 +322,17 @@ async def check_connection(http: httpx.AsyncClient, settings: AiSettingsLike) ->
             latency_ms=None,
             detail=None,
         )
+    check_timeout = _check_timeout(settings)
     started = time.monotonic()
     try:
         raw = await asyncio.wait_for(
-            _complete(http, settings, [{"role": "user", "content": CHECK_PROMPT}]),
-            timeout=settings.ai_timeout_seconds + 5,
+            _complete(
+                http,
+                settings,
+                [{"role": "user", "content": CHECK_PROMPT}],
+                timeout_seconds=check_timeout,
+            ),
+            timeout=check_timeout + 5,
         )
     except TimeoutError:
         return ConnectionCheck(

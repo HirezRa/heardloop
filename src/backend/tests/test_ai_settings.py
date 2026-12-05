@@ -16,6 +16,7 @@ from heardloop.ai_runtime import (
     assert_ai_url_allowed,
     list_models,
     normalize_ai_url,
+    ollama_model_entry,
     public_settings_view,
 )
 from heardloop.config import Settings
@@ -107,7 +108,8 @@ async def test_list_models_openai_shape_and_cap() -> None:
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         names = await list_models(http, endpoint)
     assert len(names) == 200
-    assert names[0].lower() <= names[-1].lower()
+    assert names[0].id.lower() <= names[-1].id.lower()
+    assert names[0].label == names[0].id
 
 
 @pytest.mark.asyncio
@@ -116,7 +118,24 @@ async def test_list_models_ollama_tags_fallback() -> None:
         if request.url.path.endswith("/models"):
             return httpx.Response(404, json={"error": "nope"})
         if request.url.path.endswith("/api/tags"):
-            return httpx.Response(200, json={"models": [{"name": "llama3.1:8b"}, {"name": "mistral"}]})
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": "qwen2.5:7b",
+                            "details": {"parameter_size": "7.6B"},
+                            "capabilities": ["completion"],
+                        },
+                        {
+                            "name": "nomic-embed-text",
+                            "details": {"parameter_size": "137M"},
+                            "capabilities": ["embedding"],
+                        },
+                        {"name": "mistral", "capabilities": ["completion", "tools"]},
+                    ]
+                },
+            )
         return httpx.Response(500)
 
     endpoint = AiEndpoint(
@@ -127,7 +146,26 @@ async def test_list_models_ollama_tags_fallback() -> None:
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
         names = await list_models(http, endpoint)
-    assert names == ["llama3.1:8b", "mistral"]
+    assert [m.id for m in names] == ["mistral", "qwen2.5:7b"]
+    assert names[1].label == "qwen2.5:7b · 7.6B"
+
+
+def test_ollama_model_entry_filters_and_labels() -> None:
+    assert ollama_model_entry(
+        {"name": "nomic-embed-text", "capabilities": ["embedding"]}
+    ) is None
+    entry = ollama_model_entry(
+        {
+            "name": "qwen2.5:7b",
+            "details": {"parameter_size": "7.6B"},
+            "capabilities": ["completion", "thinking"],
+        }
+    )
+    assert entry is not None
+    assert entry.id == "qwen2.5:7b" and entry.label == "qwen2.5:7b · 7.6B"
+    # Older tags without capabilities stay visible.
+    legacy = ollama_model_entry({"name": "llama3.1:8b"})
+    assert legacy is not None and legacy.label == "llama3.1:8b"
 
 
 @pytest.mark.asyncio

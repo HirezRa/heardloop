@@ -7,7 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-05
+
+AI settings acceptance fixes after v0.17.1 (cold Ollama load, empty model, RTL copy).
+
+### Fixed
+
+- nginx `location ^~ /api/v1/ai/` (and post assist) `proxy_read_timeout 180s` so a cold model load is not cut
+  at the generic `/api/` 60s limit.
+- `AI_CHECK_TIMEOUT_SECONDS` (default 120, max 170) for the connection check; `AI_TIMEOUT_SECONDS` capped at 170.
+- Form check with an address and empty model lists models (`choose_model`) instead of `not_configured`.
+- Ollama model picker: completion capability filter, parameter-size labels, “other name” entry.
+- Ollama requests send `think: false`; `<think>…</think>` blocks are stripped from replies.
+- Slow-load hint after 5 seconds; 502/503/504 mapped to a clear “model may still be loading” message.
+- RTL layout: label above field, hint under it, full address on its own line; settings source wording with `<bdi>`.
+
 ## [0.17.1] - 2026-12-04
+
 
 AI setup from Settings: connect Ollama on the LAN or a cloud provider without editing `.env`.
 
