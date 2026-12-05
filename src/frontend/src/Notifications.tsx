@@ -107,7 +107,7 @@ export default function Notifications({
     }
     if (n.kind === 'account.expiring' || n.kind === 'account.reconnect_needed') onOpenSection('accounts');
     else if (n.kind === 'digest.weekly') onOpenSection('reports');
-    else if (n.kind === 'backup.stale' || n.kind === 'backup.failed') onOpenSection('settings', { tab: 'workspace' });
+    else if (n.kind === 'backup.stale' || n.kind === 'backup.failed') onOpenSection('settings', { tab: 'backup' });
     else if (n.kind.startsWith('security.')) onOpenSection('settings', { tab: 'security' });
     else if (n.kind === 'app.update_available') onOpenSection('settings', { tab: 'about' });
     else if (n.post_id) onOpenPost(n.post_id);

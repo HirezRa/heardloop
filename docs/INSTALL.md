@@ -262,8 +262,8 @@ The [user guide](GUIDE.md) covers approvals, campaigns, the calendar, templates,
 
 ### 11.1 Backups
 
-Backups run every night into the `backups` folder (setting `BACKUP_DIR`). **Settings -> Workspace ->
-Backups** shows the last one. Run one now with `scripts/backup-now.ps1`. Restoring is described in the
+Backups run every night into the `backups` folder (setting `BACKUP_DIR`). **Settings → Backup & restore**
+shows the last one. Run one now with `scripts/backup-now.ps1`. Restoring is described in the
 [user guide, section 10](GUIDE.md#10-backups-and-restore).
 
 Backups hold e-mail addresses, names, post text and the activity log. Two settings in `.env` keep them safe:
@@ -359,7 +359,7 @@ translate). Prefer a model you run yourself, so the text never leaves your netwo
 
 ### Set up from Settings (recommended)
 
-An **instance owner** (owner of every workspace that has members, with MFA on) opens **Settings → About →
+An **instance owner** (owner of every workspace that has members, with MFA on) opens **Settings →
 AI assistant**, chooses **Local server (Ollama)** or **External provider**, enters the address or API key,
 presses **Check connection**, picks a model from the list, and saves. Saved settings override `.env`.
 **Reset to .env** clears the UI settings.
