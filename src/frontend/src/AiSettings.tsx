@@ -18,6 +18,7 @@ import {
   type Me,
 } from './api';
 import { mapAiFormError } from './aiErrors';
+import { afterModelRefresh } from './aiModelPicker';
 import { installAiCheckDocUrl, installDocUrl } from './docsLinks';
 import { LOCALE, t } from './i18n';
 import { currentMembership } from './workspace';
@@ -118,8 +119,9 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
       setView(s);
       const p = ((s.provider as AiProvider) || 'ollama') as AiProvider;
       const isLocal = p === 'ollama' || (!s.configured && !s.provider);
+      const nextProvider = p === 'ollama' || CLOUD_PROVIDERS.includes(p) ? p : 'other';
       setMode(isLocal ? 'local' : 'cloud');
-      setProvider(p === 'ollama' || CLOUD_PROVIDERS.includes(p) ? p : 'other');
+      setProvider(nextProvider);
       setBaseUrl(s.base_url || '');
       setModel(s.model || '');
       setNormalized(s.base_url);
@@ -129,6 +131,24 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
       setCheckedFp(null);
       setModels([]);
       setManualModel(false);
+      // Load the model list once when opening with saved settings (Ollama needs no key).
+      if (s.can_edit && (s.base_url || nextProvider !== 'ollama')) {
+        try {
+          const listed = await listAiModels({
+            provider: isLocal ? 'ollama' : nextProvider,
+            base_url: s.base_url || '',
+            model: s.model || '',
+            keep_existing_key: s.has_api_key,
+          });
+          const next = afterModelRefresh(listed.models, s.model || '');
+          setModels(next.models);
+          setModel(next.model);
+          setManualModel(next.manualModel);
+          setNormalized(listed.normalized_url);
+        } catch {
+          /* list is best-effort on open */
+        }
+      }
     } catch (err) {
       setError(errorText(err));
     }
@@ -170,16 +190,19 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
     }
   }
 
-  function applyModels(listed: AiModelOption[]) {
-    setModels(listed);
-    if (!model.trim() && listed.length === 1) {
-      setModel(listed[0].id);
-      setManualModel(false);
-    } else if (model.trim() && listed.some((m) => m.id === model.trim())) {
-      setManualModel(false);
-    } else if (model.trim() && listed.length > 0 && !listed.some((m) => m.id === model.trim())) {
-      setManualModel(true);
-    }
+  function applyModels(listed: AiModelOption[], current = model) {
+    const next = afterModelRefresh(listed, current);
+    setModels(next.models);
+    setModel(next.model);
+    setManualModel(next.manualModel);
+    return next;
+  }
+
+  async function refreshModelList(body: AiFormBody): Promise<AiModelOption[]> {
+    const listed = await listAiModels(body);
+    applyModels(listed.models, body.model);
+    setNormalized(listed.normalized_url);
+    return listed.models;
   }
 
   const formBody = useMemo((): AiFormBody => {
@@ -223,30 +246,53 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
     setMsg('');
     try {
       const body = formBody;
-      const check = await checkAiForm(body);
-      setResult(check);
-      if (check.models && check.models.length > 0) {
-        applyModels(check.models);
-      }
-      if (check.ok && check.code === 'choose_model') {
+      // Always reload models first; keep the current selection when it is still listed.
+      let listed: AiModelOption[] = [];
+      try {
+        listed = await refreshModelList(body);
+      } catch (err) {
         setCheckedFp(null);
-        if (!normalized) setNormalized(body.base_url.trim() || null);
+        setError(errorText(err));
         return;
       }
+      const selected = afterModelRefresh(listed, body.model).model;
+      if (!selected.trim()) {
+        setResult({
+          ok: true,
+          code: 'choose_model',
+          host: null,
+          model: null,
+          http_status: 200,
+          latency_ms: null,
+          detail: null,
+          models: listed,
+        });
+        setCheckedFp(null);
+        return;
+      }
+      const checkBody = { ...body, model: selected };
+      const check = await checkAiForm(checkBody);
+      setResult(check);
       if (check.ok) {
-        setCheckedFp(formFingerprint(body));
-        try {
-          const listed = await listAiModels(body);
-          applyModels(listed.models);
-          setNormalized(listed.normalized_url);
-        } catch {
-          /* check succeeded; model list is optional */
-        }
+        setCheckedFp(formFingerprint(checkBody));
       } else {
         setCheckedFp(null);
       }
     } catch (err) {
       setCheckedFp(null);
+      setError(errorText(err));
+    } finally {
+      endBusy();
+    }
+  }
+
+  async function runRefreshListOnly() {
+    if (!view?.can_edit || busy) return;
+    beginBusy();
+    setError('');
+    try {
+      await refreshModelList(formBody);
+    } catch (err) {
       setError(errorText(err));
     } finally {
       endBusy();
@@ -477,34 +523,38 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
             </>
           )}
 
-          <label className="ai-field">
-            <span className="ai-field-label">{t.aiSetup.model}</span>
-            {models.length > 10 ? (
-              <>
-                <input
-                  list="ai-model-list"
-                  dir="ltr"
-                  value={model}
-                  onChange={(e) => {
-                    setModel(e.target.value);
-                    setManualModel(true);
-                    setCheckedFp(null);
-                  }}
-                  placeholder={t.aiSetup.pickModel}
-                  autoComplete="off"
-                />
-                <datalist id="ai-model-list">
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </datalist>
-              </>
-            ) : models.length > 0 ? (
-              <>
+          <div className="ai-field">
+            <span className="ai-field-label" id="ai-model-label">
+              {t.aiSetup.model}
+            </span>
+            <div className="ai-model-row">
+              {models.length > 10 ? (
+                <>
+                  <input
+                    list="ai-model-list"
+                    dir="ltr"
+                    aria-labelledby="ai-model-label"
+                    value={model}
+                    onChange={(e) => {
+                      setModel(e.target.value);
+                      setManualModel(true);
+                      setCheckedFp(null);
+                    }}
+                    placeholder={t.aiSetup.pickModel}
+                    autoComplete="off"
+                  />
+                  <datalist id="ai-model-list">
+                    {models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </datalist>
+                </>
+              ) : models.length > 0 ? (
                 <select
                   dir="ltr"
+                  aria-labelledby="ai-model-label"
                   value={selectValue}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -526,33 +576,42 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
                   ))}
                   <option value={MODEL_OTHER}>{t.aiSetup.modelOther}</option>
                 </select>
-                {(manualModel || selectValue === MODEL_OTHER) && (
-                  <input
-                    dir="ltr"
-                    value={model}
-                    onChange={(e) => {
-                      setModel(e.target.value);
-                      setManualModel(true);
-                      setCheckedFp(null);
-                    }}
-                    placeholder={t.aiSetup.modelManual}
-                    autoComplete="off"
-                  />
-                )}
-              </>
-            ) : (
+              ) : (
+                <input
+                  dir="ltr"
+                  aria-labelledby="ai-model-label"
+                  value={model}
+                  onChange={(e) => {
+                    setModel(e.target.value);
+                    setCheckedFp(null);
+                  }}
+                  placeholder="llama3.1:8b"
+                  autoComplete="off"
+                />
+              )}
+              <button
+                type="button"
+                className="secondary button"
+                disabled={busy}
+                onClick={() => void runRefreshListOnly()}
+              >
+                {t.aiSetup.refreshList}
+              </button>
+            </div>
+            {models.length > 0 && models.length <= 10 && (manualModel || selectValue === MODEL_OTHER) && (
               <input
                 dir="ltr"
                 value={model}
                 onChange={(e) => {
                   setModel(e.target.value);
+                  setManualModel(true);
                   setCheckedFp(null);
                 }}
-                placeholder="llama3.1:8b"
+                placeholder={t.aiSetup.modelManual}
                 autoComplete="off"
               />
             )}
-          </label>
+          </div>
 
           {slowHint && busy && (
             <p className="muted small" role="status">

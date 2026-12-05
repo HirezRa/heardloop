@@ -41,6 +41,19 @@ _FENCE_TAG_OPEN = re.compile(r"\A<<<[0-9a-f]{8}\n?")
 _FENCE_TAG_CLOSE = re.compile(r"\n?[0-9a-f]{8}>>>\Z")
 _WHITESPACE = re.compile(r"\s+")
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+# Loose hashtag token in junk tails (allows a space after #, broken quotes between tags).
+_LOOSE_HASHTAG = re.compile(r"#\s*([^\W\d_][\w\u0591-\u05C7\u0300-\u036F\u0600-\u06FF]*)", re.UNICODE)
+# Curly quotes via escapes so ruff RUF001 stays quiet.
+_TRAILING_EDGE = re.compile(r"[\"'`<>\u00ab\u00bb\u201c\u201d\u2018\u2019.\u2026]+$")
+_WORD = re.compile(r"[^\W\d_]+(?:['\u2019][^\W\d_]+)?", re.UNICODE)
+_HEBREW = re.compile(r"[\u0590-\u05FF]")
+_ARABIC = re.compile(r"[\u0600-\u06FF]")
+_CYRILLIC = re.compile(r"[\u0400-\u04FF]")
+_CJK = re.compile(r"[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]")
+_LATIN_DIACRITIC = re.compile(r"[\u00C0-\u024F]")
+_EDGE_JUNK = re.compile(
+    r"^[\"'`<>\u00ab\u00bb\u201c\u201d\u2018\u2019]+|[\"'`<>\u00ab\u00bb\u201c\u201d\u2018\u2019]+$"
+)
 
 
 class AssistAction(StrEnum):
@@ -59,6 +72,11 @@ class AssistTone(StrEnum):
     BOLD = "bold"
 
 
+_OUTPUT_RULES = (
+    "Keep the language of the input. Do not add hashtags, emojis, quotation marks, "
+    "or any text before or after the post. Return only the rewritten text."
+)
+
 _BASE_RULES = (
     "You help write LinkedIn posts. Reply with the requested text only: no preamble, no explanations, "
     "no quotes around it, no Markdown (LinkedIn shows plain text; no **bold**, no # headings). "
@@ -69,26 +87,33 @@ _BASE_RULES = (
 
 _TASKS: dict[AssistAction, str] = {
     AssistAction.IMPROVE: (
-        "Improve the post for clarity and flow. Keep its language, meaning and approximate length."
+        "Improve the post for clarity and flow. Keep its language, meaning and approximate length. "
+        + _OUTPUT_RULES
     ),
     AssistAction.SHORTEN: (
-        "Make the post noticeably shorter (about half) while keeping the key message and language."
+        "Make the post noticeably shorter (about half) while keeping the key message and language. "
+        + _OUTPUT_RULES
     ),
     AssistAction.HOOK: (
         "Rewrite only the opening line or two so they make people want to read on, "
-        "then keep the rest as it is. "
-        "Keep the language."
+        "then keep the rest as it is. " + _OUTPUT_RULES
     ),
     AssistAction.FIX: (
-        "Fix spelling, grammar and punctuation only. Do not change wording otherwise. Keep the language."
+        "Fix spelling, grammar and punctuation only. Do not change wording otherwise. " + _OUTPUT_RULES
     ),
     AssistAction.HASHTAGS: (
         "Suggest 3 to 5 relevant hashtags for the post, in the post's language. "
         "Reply with the hashtags only, separated by spaces, each starting with #, one word each."
     ),
-    AssistAction.TRANSLATE_EN: "Translate the post into natural English. Keep hashtags as they are.",
+    AssistAction.TRANSLATE_EN: (
+        "Translate the post into natural English. Keep hashtags as they are. "
+        "Do not add hashtags, emojis or any text before or after the translation. "
+        "Return only the translated text."
+    ),
     AssistAction.TRANSLATE_HE: (
-        "Translate the post into natural Hebrew. Keep hashtags, names and links as they are."
+        "Translate the post into natural Hebrew. Keep hashtags, names and links as they are. "
+        "Do not add hashtags, emojis or any text before or after the translation. "
+        "Return only the translated text."
     ),
 }
 
@@ -117,6 +142,8 @@ class AssistError(Exception):
 class AssistResult:
     text: str | None
     hashtags: list[str]
+    warnings: tuple[str, ...] = ()
+    foreign_words: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,8 +174,133 @@ def strip_thinking(raw: str) -> str:
     return _THINK_BLOCK.sub("", raw).strip()
 
 
-def clean_output(raw: str) -> str:
-    """Plain text the editor can take as it is: no control characters, no wrapping fence or quotes, capped."""
+def temperature_for(action: AssistAction, tone: AssistTone | None) -> float:
+    """Ollama sampling: calmer for rewrite/fix/translate; 0.4 when a tone is chosen."""
+    if tone is not None and action not in (AssistAction.FIX, AssistAction.HASHTAGS):
+        return 0.4
+    if action in (
+        AssistAction.IMPROVE,
+        AssistAction.SHORTEN,
+        AssistAction.HOOK,
+        AssistAction.FIX,
+        AssistAction.TRANSLATE_EN,
+        AssistAction.TRANSLATE_HE,
+    ):
+        return 0.2
+    return 0.4
+
+
+def _scripts_in(text: str) -> set[str]:
+    found: set[str] = set()
+    if _HEBREW.search(text):
+        found.add("hebrew")
+    if _ARABIC.search(text):
+        found.add("arabic")
+    if _CYRILLIC.search(text):
+        found.add("cyrillic")
+    if _CJK.search(text):
+        found.add("cjk")
+    if _LATIN_DIACRITIC.search(text):
+        found.add("latin_diacritic")
+    if re.search(r"[A-Za-z]", text):
+        found.add("latin_ascii")
+    return found
+
+
+def _allowed_scripts(input_text: str, action: AssistAction | None) -> set[str]:
+    allowed = _scripts_in(input_text)
+    # Plain ASCII Latin brand tokens (AI, LinkedIn) are always fine beside other scripts.
+    allowed.add("latin_ascii")
+    if action == AssistAction.TRANSLATE_EN:
+        allowed.update({"latin_ascii", "latin_diacritic"})
+    elif action == AssistAction.TRANSLATE_HE:
+        allowed.add("hebrew")
+    return allowed
+
+
+def _word_forbidden_scripts(word: str, allowed: set[str]) -> bool:
+    scripts = _scripts_in(word)
+    # Plain ASCII-only words are never foreign (brands, acronyms).
+    if scripts <= {"latin_ascii"}:
+        return False
+    return bool(scripts - allowed)
+
+
+def _foreign_pieces(word: str, allowed: set[str]) -> list[str]:
+    """Whole word, or the foreign-script runs inside a mixed word (e.g. Hebrew+expérience → expérience)."""
+    if not _word_forbidden_scripts(word, allowed):
+        return []
+    pieces: list[str] = []
+    if "latin_diacritic" not in allowed:
+        for m in re.finditer(r"[A-Za-z\u00C0-\u024F]*[\u00C0-\u024F][A-Za-z\u00C0-\u024F]*", word):
+            pieces.append(m.group(0))
+    if "arabic" not in allowed:
+        for m in re.finditer(r"[\u0600-\u06FF]+", word):
+            pieces.append(m.group(0))
+    if "cyrillic" not in allowed:
+        for m in re.finditer(r"[\u0400-\u04FF]+", word):
+            pieces.append(m.group(0))
+    if "cjk" not in allowed:
+        for m in re.finditer(r"[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]+", word):
+            pieces.append(m.group(0))
+    if "hebrew" not in allowed:
+        for m in re.finditer(r"[\u0590-\u05FF]+", word):
+            pieces.append(m.group(0))
+    return pieces or [word]
+
+
+def find_foreign_words(input_text: str, output: str, action: AssistAction | None) -> list[str]:
+    """Words (or foreign runs) in output that use scripts the input does not allow."""
+    allowed = _allowed_scripts(input_text, action)
+    seen: set[str] = set()
+    out: list[str] = []
+    for match in _WORD.finditer(output):
+        for piece in _foreign_pieces(match.group(0), allowed):
+            key = piece.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(piece)
+            if len(out) >= 12:
+                return out
+    return out
+
+
+def _strip_trailing_hashtag_junk(value: str, input_text: str) -> str:
+    """Drop a trailing hashtag run that was not in the input (and trailing quote/angle junk)."""
+    tags_in_input = {m.group(1).casefold() for m in _HASHTAG.finditer(input_text)}
+    trimmed = _TRAILING_EDGE.sub("", value.rstrip()).rstrip()
+    # Cut at the earliest " #…" that starts a suffix made of hashtag-like junk.
+    starts = [m.start() for m in re.finditer(r"(?:^|[\s\u00A0])#", trimmed)]
+    cut_at: int | None = None
+    for start in starts:
+        # Include a leading space in the cut when present.
+        at = start if trimmed[start] == "#" else start + 1
+        if at > 0 and trimmed[at - 1].isspace():
+            at = at - 1
+        suffix = trimmed[at:]
+        loose = [m.group(1).casefold() for m in _LOOSE_HASHTAG.finditer(suffix)]
+        if not loose:
+            continue
+        if set(loose) <= tags_in_input:
+            continue
+        # Suffix should not be a long prose paragraph: mostly tags / punctuation.
+        letters = _WORD.findall(suffix)
+        if letters and len(letters) > max(8, 3 * len(loose)):
+            continue
+        cut_at = at
+        break
+    if cut_at is None:
+        return trimmed
+    return trimmed[:cut_at].rstrip()
+
+
+def clean_output(
+    raw: str,
+    input_text: str = "",
+    action: AssistAction | None = None,
+) -> AssistResult:
+    """Plain text for the editor: strip fences/junk; flag foreign-script words (do not rewrite them)."""
     value = strip_thinking(raw.replace("\r\n", "\n").replace("\r", "\n")).strip()
     fenced = _FENCE.match(value)
     if fenced:
@@ -159,8 +311,18 @@ def clean_output(raw: str) -> str:
         value = value.removeprefix(marker).removesuffix(marker).strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'“”":
         value = value[1:-1].strip()
+    value = _EDGE_JUNK.sub("", value).strip()
     value = _CONTROL_KEEP_NEWLINE.sub("", value)
-    return value[:MAX_OUTPUT_CHARS]
+    # Detect foreign scripts before stripping junk so words that lived only in a trailing
+    # hashtag block (e.g. Arabic tags) are still reported to the writer.
+    foreign: list[str] = []
+    if action != AssistAction.HASHTAGS:
+        foreign = find_foreign_words(input_text, value, action)
+        value = _strip_trailing_hashtag_junk(value, input_text)
+    value = _EDGE_JUNK.sub("", value).strip()
+    value = value[:MAX_OUTPUT_CHARS]
+    warnings = ("foreign_script",) if foreign else ()
+    return AssistResult(text=value, hashtags=[], warnings=warnings, foreign_words=tuple(foreign))
 
 
 def parse_hashtags(raw: str) -> list[str]:
@@ -178,7 +340,10 @@ def parse_hashtags(raw: str) -> list[str]:
 
 
 def build_request(
-    settings: AiSettingsLike, messages: list[dict[str, str]]
+    settings: AiSettingsLike,
+    messages: list[dict[str, str]],
+    *,
+    temperature: float | None = None,
 ) -> tuple[str, dict[str, str], dict[str, object]]:
     """URL, headers and JSON body for one `/chat/completions` call.
 
@@ -208,7 +373,7 @@ def build_request(
     if provider == "openai":
         payload["max_completion_tokens"] = MAX_TOKENS
     elif provider == "ollama":
-        payload["temperature"] = 0.4
+        payload["temperature"] = 0.4 if temperature is None else temperature
         payload["max_tokens"] = MAX_TOKENS
         # Thinking models (gemma4, DictaLM-Thinking, …): skip the scratch pad; strip leftovers too.
         payload["think"] = False
@@ -264,8 +429,9 @@ async def _complete(
     messages: list[dict[str, str]],
     *,
     timeout_seconds: float | None = None,
+    temperature: float | None = None,
 ) -> str:
-    url, headers, payload = build_request(settings, messages)
+    url, headers, payload = build_request(settings, messages, temperature=temperature)
     key = settings.ai_api_key.get_secret_value()
     timeout = float(timeout_seconds if timeout_seconds is not None else settings.ai_timeout_seconds)
     try:
@@ -412,9 +578,15 @@ async def assist(
         raise AssistError("not_configured")
     started = time.monotonic()
     outcome = "ok"
+    clipped = text[:MAX_INPUT_CHARS]
     try:
         raw = await asyncio.wait_for(
-            _complete(http, settings, build_messages(action, text[:MAX_INPUT_CHARS], tone)),
+            _complete(
+                http,
+                settings,
+                build_messages(action, clipped, tone),
+                temperature=temperature_for(action, tone),
+            ),
             timeout=settings.ai_timeout_seconds + 5,
         )
         if action == AssistAction.HASHTAGS:
@@ -422,10 +594,10 @@ async def assist(
             if not tags:
                 raise AssistError("empty")
             return AssistResult(text=None, hashtags=tags)
-        cleaned = clean_output(raw)
-        if not cleaned:
+        cleaned = clean_output(raw, clipped, action)
+        if not (cleaned.text or "").strip():
             raise AssistError("empty")
-        return AssistResult(text=cleaned, hashtags=[])
+        return cleaned
     except TimeoutError:
         outcome = "timeout"
         raise AssistError("timeout") from None

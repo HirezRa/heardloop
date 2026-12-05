@@ -83,9 +83,19 @@ def test_assist_endpoint_roles_validation_errors_and_rate_limit(
     ai_on.cookies.clear()
     login(ai_on, "editor@example.com")
     ok = ai_on.post(url, json={"action": "improve", "text": "Hi", "tone": "friendly"}, headers=_h(ai_on))
-    assert ok.status_code == 200 and ok.json() == {"text": "better: Hi", "hashtags": []}
+    assert ok.status_code == 200 and ok.json() == {
+        "text": "better: Hi",
+        "hashtags": [],
+        "warnings": [],
+        "foreign_words": [],
+    }
     tags = ai_on.post(url, json={"action": "hashtags", "text": "Hi"}, headers=_h(ai_on)).json()
-    assert tags == {"text": None, "hashtags": ["Hiring", "Remote"]}
+    assert tags == {
+        "text": None,
+        "hashtags": ["Hiring", "Remote"],
+        "warnings": [],
+        "foreign_words": [],
+    }
     assert calls[0] == ("improve", "Hi", "friendly")
 
     for bad in (

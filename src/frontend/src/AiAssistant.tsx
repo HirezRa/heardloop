@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react';
+import { useId, useState, type RefObject } from 'react';
 import { ApiError, aiAssist, type AssistAction, type AssistTone } from './api';
 import { appendTag } from './HashtagPicker';
 import { t } from './i18n';
@@ -14,6 +14,8 @@ interface Suggestion {
   original: string;
   text: string | null;
   hashtags: string[];
+  warnings: string[];
+  foreignWords: string[];
 }
 
 function errorText(err: unknown): string {
@@ -27,6 +29,25 @@ function errorText(err: unknown): string {
     }
   }
   return t.errors.generic;
+}
+
+function highlightForeign(text: string, words: string[]) {
+  if (!words.length) return text;
+  const escaped = words
+    .slice()
+    .sort((a, b) => b.length - a.length)
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(`(${escaped.join('|')})`, 'g');
+  const parts = text.split(re);
+  return parts.map((part, i) =>
+    words.some((w) => w === part) ? (
+      <mark key={`${part}-${i}`} className="ai-foreign">
+        {part}
+      </mark>
+    ) : (
+      <span key={`${part}-${i}`}>{part}</span>
+    ),
+  );
 }
 
 /**
@@ -49,6 +70,7 @@ export default function AiAssistant({
   onChange: (next: string) => void;
   disabled?: boolean;
 }) {
+  const toneId = useId();
   const [tone, setTone] = useState<AssistTone | ''>('');
   const [busy, setBusy] = useState<AssistAction | null>(null);
   const [error, setError] = useState('');
@@ -70,7 +92,16 @@ export default function AiAssistant({
     setBusy(action);
     try {
       const res = await aiAssist(workspaceId, action, sel.text, tone || undefined);
-      setResult({ action, start: sel.start, end: sel.end, original: sel.text, text: res.text, hashtags: res.hashtags });
+      setResult({
+        action,
+        start: sel.start,
+        end: sel.end,
+        original: sel.text,
+        text: res.text,
+        hashtags: res.hashtags,
+        warnings: res.warnings ?? [],
+        foreignWords: res.foreign_words ?? [],
+      });
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -117,17 +148,24 @@ export default function AiAssistant({
             {busy === a ? t.ai.working : t.ai.actions[a]}
           </button>
         ))}
-        <label className="small">
-          {t.ai.tone}{' '}
-          <select value={tone} disabled={disabled || busy !== null} onChange={(e) => setTone(e.target.value as AssistTone | '')}>
-            <option value="">{t.ai.toneAny}</option>
-            {TONES.map((x) => (
-              <option key={x} value={x}>
-                {t.ai.tones[x]}
-              </option>
-            ))}
-          </select>
+      </div>
+      <div className="ai-tone-row">
+        <label htmlFor={toneId}>
+          {t.ai.tone}:
         </label>
+        <select
+          id={toneId}
+          value={tone}
+          disabled={disabled || busy !== null}
+          onChange={(e) => setTone(e.target.value as AssistTone | '')}
+        >
+          <option value="">{t.ai.toneAny}</option>
+          {TONES.map((x) => (
+            <option key={x} value={x}>
+              {t.ai.tones[x]}
+            </option>
+          ))}
+        </select>
       </div>
       {error && (
         <p className="error small" role="alert">
@@ -136,8 +174,13 @@ export default function AiAssistant({
       )}
       {result?.text && (
         <div className="ai-result" role="status">
+          {result.warnings.includes('foreign_script') && result.foreignWords.length > 0 && (
+            <p className="ai-warn small" role="status">
+              {t.ai.foreignScript(result.foreignWords.join(', '))}
+            </p>
+          )}
           <div className="ai-text" dir="auto">
-            {result.text}
+            {highlightForeign(result.text, result.foreignWords)}
           </div>
           <div className="actions">
             <button type="button" className="primary" disabled={disabled} onClick={replace}>

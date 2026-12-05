@@ -621,6 +621,8 @@ export type AssistTone = 'professional' | 'friendly' | 'bold';
 export interface AssistResult {
   text: string | null;
   hashtags: string[];
+  warnings?: string[];
+  foreign_words?: string[];
 }
 export interface AiModelOption {
   id: string;
