@@ -34,7 +34,7 @@ def client(world: World, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient
         yield c
     get_settings.cache_clear()
     routes_ai._last_check.clear()
-    routes_ai._last_models.clear()
+    routes_ai._models_bucket.clear()
 
 
 def test_settings_authz_and_key_never_returned(client: TestClient, world: World) -> None:  # noqa: F811
@@ -184,3 +184,29 @@ def test_form_check_empty_model_lists_without_not_configured(client: TestClient,
     assert body["code"] != "not_configured"
     assert [m["id"] for m in body["models"]] == ["qwen2.5:7b", "mistral"]
     assert body["models"][0]["label"] == "qwen2.5:7b · 7.6B"
+
+
+def test_models_twice_quickly_does_not_429(client: TestClient, world: World) -> None:  # noqa: F811
+    """Open-card then Check both hit /models; token bucket must allow the burst."""
+    login(client, "owner@example.com")
+    _make_instance_owner(world)
+    h = _h(client)
+    payload = {
+        "provider": "ollama",
+        "base_url": "http://192.168.1.10:11434",  # privacy-allow: example
+        "model": "qwen2.5:7b",
+    }
+    with (
+        patch("heardloop.ai_runtime.assert_ai_url_allowed", new_callable=AsyncMock),
+        patch(
+            "heardloop.api.routes_ai.list_models",
+            new_callable=AsyncMock,
+            return_value=[ModelEntry(id=f"m{i}", label=f"m{i}") for i in range(11)],
+        ),
+    ):
+        first = client.post("/api/v1/ai/models", headers=h, json=payload)
+        second = client.post("/api/v1/ai/models", headers=h, json=payload)
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert len(first.json()["models"]) == 11
+    assert len(second.json()["models"]) == 11

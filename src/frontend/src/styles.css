@@ -908,6 +908,11 @@ details.unmeasured[open] summary { margin-bottom: 12px; }
 }
 .ai-setup .ai-model-row select,
 .ai-setup .ai-model-row input { flex: 1 1 12rem; min-width: 0; }
+.ai-setup .ai-model-filter {
+  width: 100%;
+  margin-bottom: 0.35rem;
+  font-family: inherit;
+}
 .ai-setup .ai-field input,
 .ai-setup .ai-field select { width: 100%; max-width: 100%; box-sizing: border-box; }
 .ai-text { white-space: pre-wrap; overflow-wrap: anywhere; }

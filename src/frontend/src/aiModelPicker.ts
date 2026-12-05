@@ -1,4 +1,4 @@
-/** Pure helpers for the AI settings model select (Prompt 53). */
+/** Pure helpers for the AI settings model select (Prompt 53 / 53 follow-up). */
 
 export type ModelOption = { id: string; label: string };
 
@@ -18,4 +18,13 @@ export function afterModelRefresh(
     return { models: listed, model: trimmed, manualModel: true };
   }
   return { models: listed, model: trimmed, manualModel: false };
+}
+
+/** Filter the select options; empty query returns the full list (all visible). */
+export function filterModels(models: ModelOption[], query: string): ModelOption[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return models;
+  return models.filter(
+    (m) => m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q),
+  );
 }

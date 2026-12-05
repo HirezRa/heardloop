@@ -18,7 +18,8 @@ import {
   type Me,
 } from './api';
 import { mapAiFormError } from './aiErrors';
-import { afterModelRefresh } from './aiModelPicker';
+import { clearModelsListCache, listAiModelsCached } from './aiModelListCache';
+import { afterModelRefresh, filterModels } from './aiModelPicker';
 import { installAiCheckDocUrl, installDocUrl } from './docsLinks';
 import { LOCALE, t } from './i18n';
 import { currentMembership } from './workspace';
@@ -33,6 +34,8 @@ const KEY_LINKS: Record<string, string> = {
   anthropic: 'https://console.anthropic.com/settings/keys',
 };
 const MODEL_OTHER = '__other__';
+/** Show a filter box once the list is long enough that scrolling alone is awkward. */
+const MODEL_FILTER_THRESHOLD = 10;
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -99,6 +102,7 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
   const [normalized, setNormalized] = useState<string | null>(null);
   const [model, setModel] = useState('');
   const [models, setModels] = useState<AiModelOption[]>([]);
+  const [modelFilter, setModelFilter] = useState('');
   const [manualModel, setManualModel] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -130,16 +134,20 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
       setCloudAck(false);
       setCheckedFp(null);
       setModels([]);
+      setModelFilter('');
       setManualModel(false);
       // Load the model list once when opening with saved settings (Ollama needs no key).
       if (s.can_edit && (s.base_url || nextProvider !== 'ollama')) {
         try {
-          const listed = await listAiModels({
-            provider: isLocal ? 'ollama' : nextProvider,
-            base_url: s.base_url || '',
-            model: s.model || '',
-            keep_existing_key: s.has_api_key,
-          });
+          const listed = await listAiModelsCached(
+            {
+              provider: isLocal ? 'ollama' : nextProvider,
+              base_url: s.base_url || '',
+              model: s.model || '',
+              keep_existing_key: s.has_api_key,
+            },
+            { listFn: listAiModels },
+          );
           const next = afterModelRefresh(listed.models, s.model || '');
           setModels(next.models);
           setModel(next.model);
@@ -198,8 +206,8 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
     return next;
   }
 
-  async function refreshModelList(body: AiFormBody): Promise<AiModelOption[]> {
-    const listed = await listAiModels(body);
+  async function refreshModelList(body: AiFormBody, force = false): Promise<AiModelOption[]> {
+    const listed = await listAiModelsCached(body, { force, listFn: listAiModels });
     applyModels(listed.models, body.model);
     setNormalized(listed.normalized_url);
     return listed.models;
@@ -291,7 +299,7 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
     beginBusy();
     setError('');
     try {
-      await refreshModelList(formBody);
+      await refreshModelList(formBody, true);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -320,6 +328,7 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
         setMsg(t.aiSetup.keyRemoved);
       }
       setStepUp(null);
+      clearModelsListCache();
       await load();
       if (onMeChange) {
         const next = await fetchMe();
@@ -349,6 +358,8 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
       : model
         ? MODEL_OTHER
         : '';
+  const visibleModels = filterModels(models, modelFilter);
+  const showModelFilter = models.length > MODEL_FILTER_THRESHOLD;
 
   return (
     <section className="card ai-setup" style={{ marginTop: '1.25rem' }}>
@@ -527,31 +538,19 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
             <span className="ai-field-label" id="ai-model-label">
               {t.aiSetup.model}
             </span>
+            {showModelFilter && (
+              <input
+                className="ai-model-filter"
+                dir="ltr"
+                aria-label={t.aiSetup.filterModels}
+                placeholder={t.aiSetup.filterModels}
+                value={modelFilter}
+                onChange={(e) => setModelFilter(e.target.value)}
+                autoComplete="off"
+              />
+            )}
             <div className="ai-model-row">
-              {models.length > 10 ? (
-                <>
-                  <input
-                    list="ai-model-list"
-                    dir="ltr"
-                    aria-labelledby="ai-model-label"
-                    value={model}
-                    onChange={(e) => {
-                      setModel(e.target.value);
-                      setManualModel(true);
-                      setCheckedFp(null);
-                    }}
-                    placeholder={t.aiSetup.pickModel}
-                    autoComplete="off"
-                  />
-                  <datalist id="ai-model-list">
-                    {models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </datalist>
-                </>
-              ) : models.length > 0 ? (
+              {models.length > 0 ? (
                 <select
                   dir="ltr"
                   aria-labelledby="ai-model-label"
@@ -569,7 +568,7 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
                   }}
                 >
                   <option value="">{t.aiSetup.pickModel}</option>
-                  {models.map((m) => (
+                  {visibleModels.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}
                     </option>
@@ -598,7 +597,7 @@ export default function AiSettings({ me, onMeChange }: { me: Me; onMeChange?: (m
                 {t.aiSetup.refreshList}
               </button>
             </div>
-            {models.length > 0 && models.length <= 10 && (manualModel || selectValue === MODEL_OTHER) && (
+            {models.length > 0 && (manualModel || selectValue === MODEL_OTHER) && (
               <input
                 dir="ltr"
                 value={model}
