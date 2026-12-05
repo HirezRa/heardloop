@@ -151,9 +151,7 @@ async def test_list_models_ollama_tags_fallback() -> None:
 
 
 def test_ollama_model_entry_filters_and_labels() -> None:
-    assert ollama_model_entry(
-        {"name": "nomic-embed-text", "capabilities": ["embedding"]}
-    ) is None
+    assert ollama_model_entry({"name": "nomic-embed-text", "capabilities": ["embedding"]}) is None
     entry = ollama_model_entry(
         {
             "name": "qwen2.5:7b",
