@@ -84,14 +84,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # AI connection check must not delay readiness; failures are logged only.
     async def _startup_ai_check() -> None:
-        async with app.state.session_factory() as db:
-            endpoint = await resolve_endpoint(db, protector=app.state.token_protector, settings=settings)
-        await run_startup_check(app.state.http, endpoint)
+        try:
+            async with app.state.session_factory() as db:
+                endpoint = await resolve_endpoint(db, protector=app.state.token_protector, settings=settings)
+            await run_startup_check(app.state.http, endpoint)
+        except Exception:
+            log.exception("ai.check failed")
 
     ai_check_task = asyncio.create_task(_startup_ai_check())
     yield
     ai_check_task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
+    with contextlib.suppress(asyncio.CancelledError, Exception):
         await ai_check_task
     await app.state.http.aclose()
     await app.state.preview_http.aclose()

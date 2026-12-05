@@ -26,6 +26,8 @@ AI setup from Settings: connect Ollama on the LAN or a cloud provider without ed
   multicast, and compose service hostnames (`db`, `api`, `web`, `backup`, `worker`). Cloud providers
   require HTTPS and known hosts (or any public HTTPS host for “other”). Password step-up when saving
   a key; MFA required for all mutations.
+- Restore from an older backup: wipe `public` before `pg_restore --clean` so newer tables (e.g.
+  `ai_settings`) cannot block dropping `users` constraints.
 
 ## [0.17.0] - 2026-12-04
 

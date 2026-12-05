@@ -14,6 +14,7 @@ from heardloop.api import routes_ai
 from heardloop.config import get_settings
 from tests.test_auth_integration import PASSWORD, World, login, next_totp, world  # noqa: F401
 from tests.test_backup_export_integration import _make_instance_owner
+from tests.test_backup_restore_integration import fresh_totp
 from tests.test_posts_integration import _h
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -35,10 +36,6 @@ def client(world: World, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient
     routes_ai._last_models.clear()
 
 
-def _fresh_totp() -> str:
-    return next_totp("owner@example.com")
-
-
 def test_settings_authz_and_key_never_returned(client: TestClient, world: World) -> None:  # noqa: F811
     login(client, "editor@example.com")
     assert client.get("/api/v1/ai/settings", headers=_h(client)).status_code == 200
@@ -53,7 +50,7 @@ def test_settings_authz_and_key_never_returned(client: TestClient, world: World)
     assert "api_key" not in body
     assert body["has_api_key"] is False
 
-    # Save without password when sending a key -> refused
+    # Save without password when sending a key -> refused (dummy MFA: not checked yet)
     refused = client.put(
         "/api/v1/ai/settings",
         headers=h,
@@ -62,7 +59,7 @@ def test_settings_authz_and_key_never_returned(client: TestClient, world: World)
             "base_url": "",
             "model": "gpt-4o-mini",
             "api_key": "sk-test-secret-abcdef",
-            "mfa_code": _fresh_totp(),
+            "mfa_code": "000000",
             "cloud_acknowledged": True,
         },
     )
@@ -106,7 +103,7 @@ def test_settings_authz_and_key_never_returned(client: TestClient, world: World)
                 "model": "gpt-4o-mini",
                 "api_key": "sk-test-secret-abcdef",
                 "current_password": PASSWORD,
-                "mfa_code": _fresh_totp(),
+                "mfa_code": fresh_totp(),
                 "cloud_acknowledged": True,
             },
         )
@@ -125,7 +122,7 @@ def test_settings_authz_and_key_never_returned(client: TestClient, world: World)
     reset = client.post(
         "/api/v1/ai/settings/reset",
         headers=h,
-        json={"current_password": PASSWORD, "mfa_code": _fresh_totp()},
+        json={"current_password": PASSWORD, "mfa_code": fresh_totp()},
     )
     assert reset.status_code == 200
     assert reset.json()["source"] == "env"
@@ -145,7 +142,7 @@ def test_non_instance_owner_cannot_save(client: TestClient, world: World) -> Non
             "provider": "ollama",
             "base_url": "http://192.168.1.10:11434",  # privacy-allow: example
             "model": "llama",
-            "mfa_code": _fresh_totp(),
+            "mfa_code": "000000",
         },
     )
     assert res.status_code == 403
@@ -153,4 +150,4 @@ def test_non_instance_owner_cannot_save(client: TestClient, world: World) -> Non
     assert detail == "instance_owner_required" or (
         isinstance(detail, dict) and detail.get("code") == "instance_owner_required"
     )
-    _ = world  # fixture keeps DB seeded
+    _ = (world, next_totp)  # fixture keeps DB seeded; next_totp imported for fresh_totp

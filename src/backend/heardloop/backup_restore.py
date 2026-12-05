@@ -857,6 +857,23 @@ async def terminate_other_sessions(database_url: str) -> int:
         await engine.dispose()
 
 
+async def wipe_public_schema(database_url: str) -> None:
+    """Empty ``public`` so ``pg_restore --clean`` is not blocked by newer tables' foreign keys.
+
+    An older backup does not know about tables added later (e.g. ``ai_settings``). Those leftover
+    objects keep FKs to ``users`` and make ``DROP CONSTRAINT users_pkey`` fail during ``--clean``.
+    """
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
+            await conn.execute(text("CREATE SCHEMA public"))
+            await conn.execute(text("GRANT ALL ON SCHEMA public TO CURRENT_USER"))
+            await conn.execute(text("GRANT ALL ON SCHEMA public TO public"))
+    finally:
+        await engine.dispose()
+
+
 async def rekey_database(
     factory: async_sessionmaker[AsyncSession], *, old_key_b64: str, new_key_b64: str
 ) -> bool:
@@ -974,6 +991,9 @@ async def _apply(ctx: RestoreContext, bundle_path: Path, *, tag: str, report: bo
             _set_step(ctx, step)
 
     try:
+        # Clear leftover tables from newer migrations before restoring an older dump.
+        await wipe_public_schema(ctx.database_url)
+        await ctx.engine.dispose()
         old_key = await asyncio.to_thread(
             apply_bundle,
             bundle_path,
