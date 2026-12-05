@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-05
+
+AI settings model switch after save, cleaner assist output, tone row layout.
+
+### Fixed
+
+- Check connection always reloads the model list first and keeps the current selection; refresh-list
+  control; list loads when opening saved settings.
+- Assist prompts forbid extra hashtags/junk; Ollama temperature 0.2 for rewrite/fix/translate (0.4 with
+  tone); post-process strips trailing hashtag junk and flags foreign-script words with a UI warning
+  (no silent rewrite).
+- Tone control on its own row with an inline label (e.g. "Tone: Keep as is").
+
 ## [0.17.2] - 2026-12-05
 
 AI settings acceptance fixes after v0.17.1 (cold Ollama load, empty model, RTL copy).

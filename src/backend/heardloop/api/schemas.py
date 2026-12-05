@@ -537,6 +537,8 @@ class AssistRequest(Strict):
 class AssistOut(BaseModel):
     text: str | None  # rewritten text (all actions except hashtags)
     hashtags: list[str]  # hashtags action only, without "#"
+    warnings: list[str] = Field(default_factory=list)
+    foreign_words: list[str] = Field(default_factory=list)
 
 
 class LinkPreviewOut(BaseModel):

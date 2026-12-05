@@ -872,6 +872,8 @@ const en = {
     allTagsAdded: 'All added.',
     nothingToWorkOn: 'Write or select some text first.',
     textChanged: 'The text changed while waiting. Ask again.',
+    foreignScript: (words: string) =>
+      `The model added words in another language: ${words} — check before replacing.`,
     tooMany: 'Too many requests. Wait a minute and try again.',
     notConfigured: 'The AI assistant is not set up on this server.',
     timeout: 'The AI server took too long. Try again or use shorter text.',
@@ -945,6 +947,7 @@ const en = {
     pickModel: 'Choose a model…',
     modelOther: 'Other name…',
     modelManual: 'Type a model name',
+    refreshList: 'Refresh list',
     save: 'Save',
     reset: 'Reset to .env',
     saved: 'AI settings saved.',
@@ -2229,6 +2232,8 @@ const he: Strings = {
     allTagsAdded: 'הכל נוסף.',
     nothingToWorkOn: 'קודם כותבים או מסמנים טקסט.',
     textChanged: 'הטקסט השתנה בזמן ההמתנה. נסה שוב.',
+    foreignScript: (words: string) =>
+      `המודל הוסיף מילים בשפה אחרת: ${words} - כדאי לבדוק לפני שמחליפים`,
     tooMany: 'יותר מדי בקשות. המתן דקה ונסה שוב.',
     notConfigured: 'עוזר הכתיבה לא מוגדר בשרת הזה.',
     timeout: 'שרת ה-AI לא ענה בזמן. נסה שוב, או עם טקסט קצר יותר.',
@@ -2301,6 +2306,7 @@ const he: Strings = {
     pickModel: 'בחרו מודל…',
     modelOther: 'שם אחר…',
     modelManual: 'הקלידו שם מודל',
+    refreshList: 'רענון רשימה',
     save: 'שמירה',
     reset: 'איפוס להגדרות .env',
     saved: 'הגדרות ה-AI נשמרו.',

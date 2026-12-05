@@ -390,7 +390,12 @@ async def ai_assist(body: AssistRequest, access: WriteAccess, request: Request, 
             result = await assist(request.app.state.http, endpoint, body.action, body.text, body.tone)
     except AssistError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"ai_failed:{exc.code}") from None
-    return AssistOut(text=result.text, hashtags=result.hashtags)
+    return AssistOut(
+        text=result.text,
+        hashtags=result.hashtags,
+        warnings=list(result.warnings),
+        foreign_words=list(result.foreign_words),
+    )
 
 
 RECOMMENDED_HASHTAGS = 5  # LinkedIn's own guidance is 3-5; more reads as spam

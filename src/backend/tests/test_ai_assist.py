@@ -96,19 +96,64 @@ def test_fence_cannot_be_closed_from_the_post() -> None:
 
 
 def test_clean_output() -> None:
-    assert clean_output("```\nLine one\nLine two\n```") == "Line one\nLine two"
-    assert clean_output('"Quoted answer"') == "Quoted answer"
-    assert clean_output("<<<\nFenced\n>>>") == "Fenced"
-    assert clean_output("<<<0a1b2c3d\nTagged\n0a1b2c3d>>>") == "Tagged"
-    assert clean_output("bell\x07 and\r\nCRLF\x1b") == "bell and\nCRLF"
-    assert len(clean_output("a" * 5000)) == ai_assist.MAX_OUTPUT_CHARS
+    assert clean_output("```\nLine one\nLine two\n```").text == "Line one\nLine two"
+    assert clean_output('"Quoted answer"').text == "Quoted answer"
+    assert clean_output("<<<\nFenced\n>>>").text == "Fenced"
+    assert clean_output("<<<0a1b2c3d\nTagged\n0a1b2c3d>>>").text == "Tagged"
+    assert clean_output("bell\x07 and\r\nCRLF\x1b").text == "bell and\nCRLF"
+    assert len(clean_output("a" * 5000).text or "") == ai_assist.MAX_OUTPUT_CHARS
 
 
 def test_strip_thinking_blocks() -> None:
     raw = "<think>\nscratch pad\n</think>\nOK answer"
     assert ai_assist.strip_thinking(raw) == "OK answer"
-    assert clean_output(raw) == "OK answer"
-    assert clean_output("<think>only</think>") == ""
+    assert clean_output(raw).text == "OK answer"
+    assert clean_output("<think>only</think>").text == ""
+
+
+def test_clean_output_strips_junk_and_flags_foreign_script() -> None:
+    # Exact shape from v0.17.2 acceptance (improve on Hebrew). Escapes keep this file English-only.
+    source = (
+        "\u05d0\u05e0\u05d7\u05e0\u05d5 \u05d2\u05d0\u05d9\u05dd "
+        "\u05d5\u05dc\u05e0\u05d9\u05e1\u05d9\u05d5\u05df \u05e9\u05dc\u05e0\u05d5 "
+        "\u05d1\u05e2\u05d1\u05d5\u05d3\u05d4"
+    )
+    he_prefix = "\u05d0\u05e0\u05d7\u05e0\u05d5 \u05d2\u05d0\u05d9\u05dd \u05d5\u05dc"
+    he_suffix = " \u05e9\u05dc\u05e0\u05d5 \u05d1\u05e2\u05d1\u05d5\u05d3\u05d4"
+    ar_tag = "\u0627\u0644\u0645\u0647\u0646\u064a"
+    he_tag = "\u05ea\u05e8\u05d1\u05d5\u05ea_\u05d4"
+    bad = (
+        f"{he_prefix}exp\u00e9rience{he_suffix} "
+        f"#BIZTALK\u2019# AI \u2019# {ar_tag} # {he_tag}...\"<"
+    )
+    result = clean_output(bad, source, AssistAction.IMPROVE)
+    assert result.text is not None
+    assert "#" not in result.text
+    assert '"<' not in result.text
+    assert "exp\u00e9rience" in (result.text or "")
+    assert "foreign_script" in result.warnings
+    assert "exp\u00e9rience" in result.foreign_words
+    assert any(ar_tag in w or w == ar_tag for w in result.foreign_words)
+
+    clean_he = clean_output(source, source, AssistAction.IMPROVE)
+    assert clean_he.warnings == () and clean_he.foreign_words == ()
+
+    # Plain ASCII brands next to Hebrew are allowed.
+    mixed_src = (
+        "\u05e2\u05d5\u05d1\u05d3\u05d9\u05dd \u05e2\u05dd LinkedIn "
+        "\u05d5-AI \u05d9\u05d7\u05d3"
+    )
+    mixed = clean_output(mixed_src, source, AssistAction.IMPROVE)
+    assert mixed.warnings == ()
+    assert "LinkedIn" in (mixed.text or "")
+
+
+def test_temperature_for_actions() -> None:
+    assert ai_assist.temperature_for(AssistAction.IMPROVE, None) == 0.2
+    assert ai_assist.temperature_for(AssistAction.FIX, None) == 0.2
+    assert ai_assist.temperature_for(AssistAction.TRANSLATE_EN, None) == 0.2
+    assert ai_assist.temperature_for(AssistAction.IMPROVE, AssistTone.BOLD) == 0.4
+    assert ai_assist.temperature_for(AssistAction.HASHTAGS, None) == 0.4
 
 
 def test_parse_hashtags() -> None:
