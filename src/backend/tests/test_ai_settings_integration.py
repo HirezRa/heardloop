@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from heardloop.ai_assist import ConnectionCheck
 from heardloop.api import routes_ai
 from heardloop.config import get_settings
-from tests.test_auth_integration import PASSWORD, World, login, next_totp, world  # noqa: F401
+from tests.test_auth_integration import PASSWORD, World, login, world  # noqa: F401
 from tests.test_backup_export_integration import _make_instance_owner
 from tests.test_backup_restore_integration import fresh_totp
 from tests.test_posts_integration import _h
@@ -150,4 +150,3 @@ def test_non_instance_owner_cannot_save(client: TestClient, world: World) -> Non
     assert detail == "instance_owner_required" or (
         isinstance(detail, dict) and detail.get("code") == "instance_owner_required"
     )
-    _ = (world, next_totp)  # fixture keeps DB seeded; next_totp imported for fresh_totp
