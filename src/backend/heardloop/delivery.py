@@ -205,7 +205,7 @@ def render_email(n: Notification, workspace_name: str) -> tuple[str, str]:
         ]
     elif n.kind == "backup.stale":
         subject = f"Backup overdue - {_header_safe(workspace_name)}"
-        link = f"{get_settings().app_base_url}/?section=settings&tab=workspace"
+        link = f"{get_settings().app_base_url}/?section=settings&tab=backup"
         if d.get("reason") == "missing":
             lines = ["No backup has been found since Heardloop started."]
         else:
@@ -214,7 +214,7 @@ def render_email(n: Notification, workspace_name: str) -> tuple[str, str]:
         lines.append("Check the backup service: docker compose logs backup. Run one with scripts/backup-now.")
     elif n.kind == "backup.failed":
         subject = f"Backup failed - {_header_safe(workspace_name)}"
-        link = f"{get_settings().app_base_url}/?section=settings&tab=workspace"
+        link = f"{get_settings().app_base_url}/?section=settings&tab=backup"
         lines = [
             f"The last backup failed (reason: {d.get('error') or 'unknown'}).",
             "Check the backup service: docker compose logs backup. Run one now with scripts/backup-now.",

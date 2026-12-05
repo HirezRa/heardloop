@@ -211,26 +211,29 @@ is signed; see [WEBHOOKS.md](WEBHOOKS.md) for the payload and how to verify the 
 - **Appearance** (per person): language, light/dark theme, text size, accent colour, date and time format.
 
 ![Appearance settings](assets/screenshots/settings-appearance.png)
+- **Sign-in & security**: two-step verification and recovery codes, change your password (the new one must
+  differ from the current one and must not be a common or easily guessed password), and **Signed-in devices**:
+  where you are signed in, with **Sign out** per device or **Sign out all other devices**. You get a notice
+  (and an e-mail if it is on) when your password, two-step verification or recovery codes change, or when devices
+  are signed out.
 - **Workspace**: name, time zone, whether posts need approval, weekly digest on/off. The **Audiences** card is
   the list of markets you write for. Owners add and edit them; members can read them. Start from a preset, or
   enter a code, a name, a time zone and weekend days (up to 3). One audience can be the default: it is
   preselected for new posts, and its weekend is the one shaded in reports when no audience is filtered. Deleting
-  an audience is refused while posts or campaigns still use it. Owners also see the **Backups** card (see
-  section 10).
+  an audience is refused while posts or campaigns still use it.
 
 ![Audiences on the workspace settings](assets/screenshots/settings-workspace.png)
 - **Members**: add people with an initial password they must change (they get no e-mail notifications until they
   switch them on), set roles, remove people. **Deactivate and anonymise** (owners, confirmed with a two-step code)
   closes a member's account for good: the name becomes "Former member", sign-in, sessions, notifications and
   stored connections are removed, and the activity log keeps showing what they did under that name.
-- **Sign-in & security**: two-step verification and recovery codes, change your password (the new one must
-  differ from the current one and must not be a common or easily guessed password), and **Signed-in devices**:
-  where you are signed in, with **Sign out** per device or **Sign out all other devices**. You get a notice
-  (and an e-mail if it is on) when your password, two-step verification or recovery codes change, or when devices
-  are signed out.
+- **AI assistant** (owners): connect a local Ollama server or an external provider and choose a model (see
+  [INSTALL section 13](INSTALL.md#13-optional-ai-writing-assistant)).
 - **Webhook** (owners): outgoing events. Names of people and accounts are sent only when "Include the post text"
   is on. A plain `http://` address on the internet shows a warning (the payload would travel unencrypted);
   `http://` to n8n on your own network is fine.
+- **Backup & restore** (owners): status, back up now, download, restore, and export/import workspace settings
+  (see section 10).
 - **Activity log** (owners): who did what and when, with filters by type, person, date and free text. Owners
   can clear the log (all, or entries older than a date) after re-entering their password. Wrong passwords there
   count toward the same sign-in lockout (5 failures lock the account for 15 minutes) and are logged; the
@@ -260,7 +263,7 @@ is signed; see [WEBHOOKS.md](WEBHOOKS.md) for the payload and how to verify the 
 
 ## 10. Backups and restore
 
-Most owners never need the terminal. Open **Settings → Workspace → Backup and restore**.
+Most owners never need the terminal. Open **Settings → Backup & restore**.
 
 **In the app (recommended)**
 

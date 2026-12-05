@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import {
   addMember,
   anonymiseMember,
@@ -56,7 +64,14 @@ import AiSettings from './AiSettings';
 import AudienceSettings from './AudienceSettings';
 import NightlyRestoreRow from './NightlyRestore';
 import RestoreCard from './RestoreBackup';
-import { NAV_EVENT, pushUrl, sectionUrl } from './nav';
+import { NAV_EVENT, pushUrl, replaceUrl, sectionUrl } from './nav';
+import {
+  isLegacyAiDeepLink,
+  resolveSettingsTab,
+  settingsNavItems,
+  visibleSettingsTabs,
+  type SettingsTab,
+} from './settingsTabs';
 import { currentMembership } from './workspace';
 
 const ROLES: Role[] = ['owner', 'editor', 'approver', 'viewer'];
@@ -76,7 +91,13 @@ function errorText(err: unknown): string {
   return t.errors.generic;
 }
 
-type Tab = 'appearance' | 'workspace' | 'members' | 'security' | 'webhook' | 'audit' | 'about';
+function readSettingsTab(isOwner: boolean): SettingsTab {
+  const params = new URLSearchParams(window.location.search);
+  return resolveSettingsTab(params.get('tab'), isOwner, {
+    hash: window.location.hash,
+    aiQuery: params.get('ai'),
+  });
+}
 
 export default function Settings({
   me,
@@ -91,49 +112,84 @@ export default function Settings({
 }) {
   const membership = currentMembership(me);
   const isOwner = membership?.role === 'owner';
-  const tabs: Tab[] = isOwner
-    ? ['appearance', 'workspace', 'members', 'security', 'webhook', 'audit', 'about']
-    : ['appearance', 'workspace', 'members', 'security', 'about'];
-  const tabFromUrl = (): Tab => {
-    const wanted = new URLSearchParams(window.location.search).get('tab') as Tab | null;
-    return wanted && tabs.includes(wanted) ? wanted : 'appearance';
-  };
-  const [tab, setTabState] = useState<Tab>(tabFromUrl);
+  const tabs = useMemo(() => visibleSettingsTabs(isOwner), [isOwner]);
+  const navItems = useMemo(() => settingsNavItems(isOwner), [isOwner]);
+  const [tab, setTabState] = useState<SettingsTab>(() => readSettingsTab(isOwner));
   // The open tab lives in the address bar (?tab=): Back/Forward, reload and links from e-mails all land on it.
   useEffect(() => {
-    const sync = () => setTabState(tabFromUrl());
+    const sync = () => {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('tab');
+      const opts = { hash: window.location.hash, aiQuery: params.get('ai') };
+      const next = resolveSettingsTab(raw, isOwner, opts);
+      if (isLegacyAiDeepLink(raw, opts) && next === 'ai') {
+        replaceUrl(sectionUrl('settings', { tab: 'ai' }));
+      }
+      setTabState(next);
+    };
+    sync();
     window.addEventListener('popstate', sync);
     window.addEventListener(NAV_EVENT, sync);
     return () => {
       window.removeEventListener('popstate', sync);
       window.removeEventListener(NAV_EVENT, sync);
     };
-  }, [isOwner]); // eslint-disable-line react-hooks/exhaustive-deps
-  function setTab(id: Tab) {
+  }, [isOwner]);
+  function setTab(id: SettingsTab) {
     if (id === tab) return;
     pushUrl(sectionUrl('settings', { tab: id }));
     setTabState(id);
+  }
+  function onTabKeyDown(e: KeyboardEvent<HTMLElement>) {
+    const rtl = document.documentElement.dir === 'rtl';
+    const prevKey = rtl ? 'ArrowRight' : 'ArrowLeft';
+    const nextKey = rtl ? 'ArrowLeft' : 'ArrowRight';
+    let nextIndex = -1;
+    const i = tabs.indexOf(tab);
+    if (e.key === prevKey || e.key === 'ArrowUp') nextIndex = Math.max(0, i - 1);
+    else if (e.key === nextKey || e.key === 'ArrowDown') nextIndex = Math.min(tabs.length - 1, i + 1);
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = tabs.length - 1;
+    else return;
+    e.preventDefault();
+    const id = tabs[nextIndex];
+    setTab(id);
+    const btn = e.currentTarget.querySelector<HTMLElement>(`[data-settings-tab="${id}"]`);
+    btn?.focus();
   }
   if (!membership) return <p className="muted">{t.settings.noWorkspace}</p>;
   const wsId = membership.workspace_id;
   return (
     <div className="settings">
-      <nav className="subtabs" role="tablist" aria-label={t.settings.tabsLabel}>
-        {tabs.map((id) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
-            <span className="tab-title">{t.settings.tabs[id]}</span>
-            <span className="tab-desc">{t.settings.tabDescriptions[id]}</span>
-          </button>
-        ))}
+      <nav className="subtabs" role="tablist" aria-label={t.settings.tabsLabel} onKeyDown={onTabKeyDown}>
+        {navItems.map((item) =>
+          item.type === 'group' ? (
+            <div key={`g-${item.id}`} className="subtab-group" aria-hidden="true">
+              {t.settings.tabGroups[item.id]}
+            </div>
+          ) : (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              data-settings-tab={item.id}
+              aria-selected={tab === item.id}
+              tabIndex={tab === item.id ? 0 : -1}
+              className={tab === item.id ? 'active' : ''}
+              onClick={() => setTab(item.id)}
+            >
+              <span className="tab-title">{t.settings.tabs[item.id]}</span>
+              <span className="tab-desc">{t.settings.tabDescriptions[item.id]}</span>
+            </button>
+          ),
+        )}
       </nav>
       <div className="stack" role="tabpanel">
         {tab === 'appearance' && <AppearanceSettings me={me} onMeChange={onMeChange} />}
         {tab === 'workspace' && (
           <>
             <WorkspaceSection workspaceId={wsId} />
-            {isOwner && <SettingsTransferCard workspaceId={wsId} onImported={onMeChange} />}
             <AudienceSettings workspaceId={wsId} canEdit={isOwner} />
-            {isOwner && <BackupCard workspaceId={wsId} />}
           </>
         )}
         {tab === 'members' && <MembersSection workspaceId={wsId} isOwner={isOwner} myId={me.user.id} />}
@@ -144,14 +200,17 @@ export default function Settings({
             <SessionsSection />
           </>
         )}
+        {tab === 'ai' && isOwner && <AiSettings me={me} onMeChange={onMeChange} />}
         {tab === 'webhook' && isOwner && <WebhookSettings workspaceId={wsId} />}
-        {tab === 'audit' && isOwner && <AuditSection workspaceId={wsId} />}
-        {tab === 'about' && (
+        {tab === 'backup' && isOwner && (
           <>
-            <AboutSettings me={me} version={appVersion} onVersion={onAppVersion} />
-            <AiSettings me={me} onMeChange={onMeChange} />
+            <p className="muted">{t.settings.backupTabIntro}</p>
+            <BackupCard workspaceId={wsId} />
+            <SettingsTransferCard workspaceId={wsId} onImported={onMeChange} />
           </>
         )}
+        {tab === 'audit' && isOwner && <AuditSection workspaceId={wsId} />}
+        {tab === 'about' && <AboutSettings me={me} version={appVersion} onVersion={onAppVersion} />}
       </div>
     </div>
   );

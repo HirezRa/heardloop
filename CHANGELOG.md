@@ -7,9 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.17.4] - 2026-12-05
+## [0.17.5] - 2026-12-05
 
-AI settings model picker and self rate-limit after v0.17.3 acceptance.
+Settings tabs: Backup and AI assistant move to their own tabs; logical order with groups.
+
+### Changed
+
+- Settings sub-nav order: Appearance, Sign-in & security, Workspace, Members, AI assistant,
+  Webhook, Backup & restore, Activity log, About — with group headings (Personal / Workspace /
+  Connections / System). Backup (plus settings export/import) leaves Workspace; AI leaves About.
+- Deep links ``?tab=ai`` and ``?tab=backup``; legacy ``?tab=about#ai-check`` / ``&ai=1`` open AI;
+  backup e-mail and notification links use ``tab=backup``. Keyboard arrows (RTL-aware) and Home/End;
+  narrow screens scroll the tab row horizontally.
+- Hebrew UI label for Workspace uses the Hebrew phrase for workspace (not the English word).
+
 
 ### Fixed
 

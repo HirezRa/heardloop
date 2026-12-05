@@ -694,18 +694,42 @@ textarea.has-placeholders { outline: 1px solid #ca8a04; }
 /* ---- Settings tabs + audit filters ---- */
 /* Settings: a section list at the start, content beside it (stacked pills on narrow screens). */
 .settings { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 24px; margin-top: 8px; align-items: start; }
-.subtabs { display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; position: sticky; top: 16px; }
+.subtabs { display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; position: sticky; top: 16px; box-shadow: var(--shadow); }
+.subtabs .subtab-group {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  padding: 10px 12px 4px;
+  letter-spacing: 0.02em;
+}
+.subtabs .subtab-group:not(:first-child) { margin-top: 6px; }
 .subtabs button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: start; font: inherit; padding: 10px 12px; border: 0; border-inline-start: 3px solid transparent; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; }
 .subtabs button:hover { background: var(--hover); }
+.subtabs button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .subtabs button.active { background: var(--selected); border-inline-start-color: var(--accent-text); }
-.subtabs { box-shadow: var(--shadow); }
 .subtabs button.active .tab-title { color: var(--accent-text); font-weight: 600; }
 .subtabs .tab-title { font-size: var(--fs-base); }
 .subtabs .tab-desc { font-size: var(--fs-sm); color: var(--muted); }
 @media (max-width: 900px) {
   .settings { grid-template-columns: minmax(0, 1fr); }
-  .subtabs { position: static; flex-direction: row; flex-wrap: wrap; min-width: 0; }
-  .subtabs button { width: auto; }
+  .subtabs { position: static; }
+}
+@media (max-width: 720px) {
+  .subtabs {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 4px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    min-width: 0;
+  }
+  .subtabs .subtab-group {
+    flex: 0 0 auto;
+    align-self: center;
+    padding: 4px 8px;
+    white-space: nowrap;
+  }
+  .subtabs button { width: auto; flex: 0 0 auto; white-space: nowrap; }
   .subtabs .tab-desc { display: none; }
 }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 12px; }

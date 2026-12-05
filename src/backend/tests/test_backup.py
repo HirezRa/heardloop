@@ -173,10 +173,12 @@ def test_backup_emails_are_plain_and_safe(monkeypatch: pytest.MonkeyPatch) -> No
         "backup.stale", {"reason": "old", "age_hours": 40.0, "finished_at": "2026-10-17T01:00Z"}
     )
     assert subject.startswith("Backup overdue - Main") and "\n" not in subject and "\r" not in subject
-    assert "40.0 hours" in body and "section=settings" in body
+    assert "40.0 hours" in body and "section=settings" in body and "tab=backup" in body
 
     subject, body = mail("backup.stale", {"reason": "missing"})
     assert "No backup has been found" in body
+    assert "tab=backup" in body
 
     subject, body = mail("backup.failed", {"error": "pg_dump failed"})
     assert subject.startswith("Backup failed - Main") and "pg_dump failed" in body
+    assert "tab=backup" in body
