@@ -64,6 +64,7 @@ class AssistAction(StrEnum):
     HASHTAGS = "hashtags"
     TRANSLATE_EN = "translate_en"
     TRANSLATE_HE = "translate_he"
+    REFORMAT = "reformat"  # same idea, different LinkedIn format (#87)
 
 
 class AssistTone(StrEnum):
@@ -114,6 +115,11 @@ _TASKS: dict[AssistAction, str] = {
         "Translate the post into natural Hebrew. Keep hashtags, names and links as they are. "
         "Do not add hashtags, emojis or any text before or after the translation. "
         "Return only the translated text."
+    ),
+    AssistAction.REFORMAT: (
+        "Rewrite the same idea in a different LinkedIn format "
+        "(for example story to how-to or list, or list to a short story). "
+        "Keep the language and all facts. " + _OUTPUT_RULES
     ),
 }
 
@@ -185,6 +191,7 @@ def temperature_for(action: AssistAction, tone: AssistTone | None) -> float:
         AssistAction.FIX,
         AssistAction.TRANSLATE_EN,
         AssistAction.TRANSLATE_HE,
+        AssistAction.REFORMAT,
     ):
         return 0.2
     return 0.4
