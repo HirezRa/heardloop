@@ -34,7 +34,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 6 | Text cut can split Unicode bold characters (check) (#77) | UI | Low | ✅ |
 | 7 | Installer smoke test in CI (#76) | Install | Low | ✅ |
 | 8 | Prebuilt images on GHCR (no local build) (#78) | Install | Medium | 🔜 |
-| 9 | Format starter pack (English and Hebrew templates) (#79) | Writing | Low | 🔜 |
+| 9 | Format starter pack (English and Hebrew templates) (#79) | Writing | Low | ✅ |
 | 10 | Pre-publish check (#80) | Writing | Low | 🔜 |
 | 11 | Voice and context profile (#81) | AI | Medium | 🗓️ |
 | 12 | Export and import the profile as a folder (#82) | AI | Low-Medium | 🗓️ |
@@ -113,10 +113,8 @@ Done in v0.12.0: `truncateCodePoints` with a unit test; used in Reports, Approva
 ## 3. Writing
 
 ### 3.1 Format starter pack (#79)
-Twenty to thirty ready templates, in English and in Hebrew, using the existing placeholders: numbered lessons,
-good versus bad, before and after, short story with one lesson, checklist, "what I learned from X", question to
-the network. Shipped as seed data the owner can import from Templates. Useful on day one and a good thing to
-share on its own. Effort: low.
+Done: twenty-four ready templates (12 English, 12 Hebrew) with existing placeholders. Import from Templates;
+skips names that already exist (never overwrites).
 
 ### 3.2 Pre-publish check (#80)
 Grows the hashtag counter and the "see more" preview into one checklist shown before submit and before schedule:

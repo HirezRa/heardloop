@@ -15,6 +15,7 @@ from heardloop.api.deps import Db, WorkspaceAccess, client_ip, require_client_he
 from heardloop.api.schemas import (
     LinkCard,
     SaveAsTemplateRequest,
+    StarterImportOut,
     TemplateCreate,
     TemplateOut,
     TemplateUpdate,
@@ -22,6 +23,7 @@ from heardloop.api.schemas import (
 )
 from heardloop.auth.permissions import Permission
 from heardloop.models import Campaign, Post, PostTemplate, PostVersion, User, Workspace
+from heardloop.template_starters import starter_pack
 from heardloop.timeutil import utcnow
 
 router = APIRouter(
@@ -214,6 +216,61 @@ async def create_template(body: TemplateCreate, access: WriteAccess, request: Re
     _record(db, access, request, "template.created", template, name=template.name)
     await db.commit()
     return await _out(db, template)
+
+
+@router.post("/import-starters", response_model=StarterImportOut)
+async def import_starter_templates(access: WriteAccess, request: Request, db: Db) -> StarterImportOut:
+    """Add the format starter pack. Skips names that already exist (never overwrites)."""
+    await db.execute(select(Workspace.id).where(Workspace.id == access.workspace_id).with_for_update())
+    existing_count = (
+        await db.execute(
+            select(func.count())
+            .select_from(PostTemplate)
+            .where(PostTemplate.workspace_id == access.workspace_id)
+        )
+    ).scalar_one()
+    existing_names = {
+        name.casefold()
+        for name in (
+            await db.execute(
+                select(PostTemplate.name).where(
+                    PostTemplate.workspace_id == access.workspace_id,
+                    PostTemplate.archived_at.is_(None),
+                )
+            )
+        ).scalars()
+    }
+    pack = starter_pack()
+    added = 0
+    skipped = 0
+    now = utcnow()
+    for item in pack:
+        if item["name"].casefold() in existing_names:
+            skipped += 1
+            continue
+        if existing_count + added >= MAX_TEMPLATES:
+            skipped += 1
+            continue
+        template = PostTemplate(
+            workspace_id=access.workspace_id,
+            name=item["name"],
+            body=item["body"],
+            link_url=None,
+            link_title=None,
+            link_description=None,
+            campaign_id=None,
+            tags=item["tags"],
+            created_by=access.principal.user.id,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(template)
+        await db.flush()
+        _record(db, access, request, "template.created", template, name=template.name, starter=True)
+        existing_names.add(item["name"].casefold())
+        added += 1
+    await db.commit()
+    return StarterImportOut(added=added, skipped=skipped, total=len(pack))
 
 
 @router.get("/{template_id}")

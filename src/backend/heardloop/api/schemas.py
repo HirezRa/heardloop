@@ -964,6 +964,14 @@ class TemplateUseOut(BaseModel):
     placeholders_left: list[str]
 
 
+class StarterImportOut(BaseModel):
+    """Result of importing the format starter pack (FR-12 / #79)."""
+
+    added: int
+    skipped: int
+    total: int
+
+
 class SaveAsTemplateRequest(Strict):
     name: str = Field(min_length=1, max_length=80)
     tags: list[str] = Field(default_factory=list, max_length=10)

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Format starter pack (#79): twenty-four ready templates (12 English, 12 Hebrew) importable from
+  Templates. Skips names that already exist; never overwrites. Placeholders match the existing
+  template system (``{{name}}``, ``{{topic}}``, and similar).
+
 ## [0.17.5] - 2026-12-05
 
 Settings tabs: Backup and AI assistant move to their own tabs; logical order with groups.

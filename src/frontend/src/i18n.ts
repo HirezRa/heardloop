@@ -604,6 +604,11 @@ const en = {
     previewEmpty: 'Nothing to preview yet.',
     placeholdersHint:
       'Placeholders: {{name}}, {{date}}, {{campaign}}, {{link}}, or any {{custom_word}}. Built-ins fill when you use the template; custom ones stay until you replace them in the post.',
+    importStarters: 'Import starter pack',
+    importStartersOk: (added: number, skipped: number) =>
+      added === 0
+        ? `No new templates (skipped ${skipped} that already exist).`
+        : `Imported ${added} starter template${added === 1 ? '' : 's'}${skipped ? `, skipped ${skipped}` : ''}.`,
   },
   notifications: {
     title: 'Notifications',
@@ -1986,6 +1991,11 @@ const he: Strings = {
     previewEmpty: 'אין עדיין מה להציג.',
     placeholdersHint:
       'מצייני מקום: {{name}}, {{date}}, {{campaign}}, {{link}}, או כל {{מילה_מותאמת}}. המובנים מתמלאים בשימוש בתבנית; מותאמים נשארים עד שמחליפים אותם בפוסט.',
+    importStarters: 'ייבוא חבילת התחלה',
+    importStartersOk: (added: number, skipped: number) =>
+      added === 0
+        ? `לא נוספו תבניות (דולגו ${skipped} שכבר קיימות).`
+        : `יובאו ${added} תבניות התחלה${skipped ? `, דולגו ${skipped}` : ''}.`,
   },
   notifications: {
     title: 'התראות',

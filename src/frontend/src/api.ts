@@ -934,6 +934,16 @@ export const deleteTemplate = (id: string, templateId: string) =>
 export const useTemplate = (id: string, templateId: string) =>
   request<TemplateUse>('POST', `${templates(id)}/${encodeURIComponent(templateId)}/use`);
 
+export interface StarterImportResult {
+  added: number;
+  skipped: number;
+  total: number;
+}
+
+/** Import the format starter pack. Skips names that already exist (never overwrites). */
+export const importStarterTemplates = (id: string) =>
+  request<StarterImportResult>('POST', `${templates(id)}/import-starters`);
+
 // ---- Calendar ----
 
 export interface CalendarItem {
