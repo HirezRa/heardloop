@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { datePlaceholder, dayToText, parseDay, parseTime, timePlaceholder, timeToText } from './dates';
+import { datePlaceholder, dayToText, parseDay } from './dates';
 import { t } from './i18n';
 import Icon from './Icon';
+import { COMMON_TIMES, TimePicker } from './TimePicker';
 
 // Native date inputs show the browser's format, not the user's preference, so we show a text field in the
 // chosen format (Settings -> Appearance) and keep the native picker behind a button.
@@ -83,51 +84,39 @@ export function DateInput({
   );
 }
 
-/** value / onChange: "yyyy-mm-ddTHH:mm" (wall-clock time, interpreted by the server in the workspace zone). */
+/** value / onChange: "yyyy-mm-ddTHH:mm" (wall-clock, workspace zone). Schedule fields: always 24h (#117). */
 export function DateTimeInput({
   value,
   onChange,
   disabled,
   label,
+  zoneLabel,
+  quickPicks,
 }: {
   value: string;
   onChange: (v: string) => void;
   disabled?: boolean;
   label?: string;
+  /** Audience or workspace time zone shown in the clock popover. */
+  zoneLabel?: string;
+  quickPicks?: string[];
 }) {
-  const [timeText, setTimeText] = useState(timeToText(value.slice(11, 16)));
-  const [badTime, setBadTime] = useState(false);
-  useEffect(() => {
-    setTimeText(timeToText(value.slice(11, 16)));
-    setBadTime(false);
-  }, [value]);
-
-
   const day = value.slice(0, 10) || null;
+  const hhmm = value.slice(11, 16) || '09:00';
   return (
     <span className="datetime-field">
       <DateInput
         value={day}
         label={label}
         disabled={disabled}
-        onChange={(d) => d && onChange(`${d}T${value.slice(11, 16) || '09:00'}`)}
+        onChange={(d) => d && onChange(`${d}T${hhmm}`)}
       />
-      <input
-        type="text"
-        dir="ltr"
-        inputMode="numeric"
-        placeholder={timePlaceholder()}
-        className={badTime ? 'time invalid' : 'time'}
-        aria-label={t.dates.time}
-        aria-invalid={badTime || undefined}
-        value={timeText}
+      <TimePicker
+        value={hhmm}
         disabled={disabled}
-        onChange={(e) => setTimeText(e.target.value)}
-        onBlur={(e) => {
-          const parsed = parseTime(e.target.value);
-          setBadTime(!parsed);
-          if (parsed && day) onChange(`${day}T${parsed}`);
-        }}
+        zoneLabel={zoneLabel}
+        quickPicks={quickPicks ?? [...COMMON_TIMES]}
+        onChange={(t) => day && onChange(`${day}T${t}`)}
       />
     </span>
   );

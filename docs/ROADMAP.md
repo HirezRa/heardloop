@@ -49,7 +49,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 19 | Posting streak (#88) | Planning | Low-Medium | 🗓️ |
 | 20 | Draft-only API for agents (#89) | Integrations | Medium | 🗓️ |
 | 21 | Graphics and carousels | Media | High | 💤 |
-| 24 | Schedule time picker: clock popover plus typing (#117) | Planning | Low-Medium | 🗓️ |
+| 24 | Schedule time picker: clock popover plus typing (#117) | Planning | Low-Medium | ✅ |
 | 25 | Release readiness fixes from the pre-launch review (v0.13.0) | Quality | Medium | ✅ |
 | 26 | Manual check with a screen reader and real phones | Quality | Low | 🔜 |
 | 27 | Pin the `uv` build image by digest | Supply chain | Low | 🔜 |
@@ -183,11 +183,8 @@ Calendar view of weeks with at least one post, the next suggested format, and a 
 Effort: low to medium.
 
 ### 5.6 Schedule time picker (#117)
-A clock button next to every schedule time field opens a small popover (hours grid, minutes in 5-minute steps,
-best-time suggestions when they exist, workspace common times). Typing stays possible and wins. Always 24-hour,
-independent of locale; RTL in Hebrew; keyboard and mobile. Show the time zone (workspace or the post's
-audience) as the editor does today. Same picker in the editor, move-post, and campaign dates where relevant.
-Effort: low to medium.
+Done: clock popover on schedule/reschedule fields (24h, 5-minute steps, arrows, quick picks including best
+times, zone label). Typing wins. Campaign dates stay date-only.
 
 ## 6. Integrations
 
