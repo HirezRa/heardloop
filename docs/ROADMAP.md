@@ -35,7 +35,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 7 | Installer smoke test in CI (#76) | Install | Low | ✅ |
 | 8 | Prebuilt images on GHCR (no local build) (#78) | Install | Medium | 🔜 |
 | 9 | Format starter pack (English and Hebrew templates) (#79) | Writing | Low | ✅ |
-| 10 | Pre-publish check (#80) | Writing | Low | 🔜 |
+| 10 | Pre-publish check (#80) | Writing | Low | ✅ |
 | 11 | Voice and context profile (#81) | AI | Medium | 🗓️ |
 | 12 | Export and import the profile as a folder (#82) | AI | Low-Medium | 🗓️ |
 | 13 | Ask before write (#83) | AI | Medium | 🗓️ |
@@ -117,10 +117,9 @@ Done: twenty-four ready templates (12 English, 12 Hebrew) with existing placehol
 skips names that already exist (never overwrites).
 
 ### 3.2 Pre-publish check (#80)
-Grows the hashtag counter and the "see more" preview into one checklist shown before submit and before schedule:
-hook length before "see more", hashtags (3-5), external link in the body, words from the owner's "never say"
-list (3.3), mixed direction problems in Hebrew posts, and numbers in the text that are not in the story bank
-(3.3). Warnings only, never blocking. Rules only, no AI needed. Effort: low.
+Done: live checklist in the post editor (warnings only). First pass covers hook vs "see more", hashtags 3-5,
+URL in body, mixed-direction lines, and foreign-script words. Never-say and story-bank hooks are ready for
+the voice profile (4.1).
 
 ## 4. AI assistant: voice and context
 

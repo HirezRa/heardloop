@@ -354,6 +354,7 @@ const en = {
     savedAsTemplate: 'Saved as a template.',
     timeZoneNote: (tz: string) => `Times are in the workspace time zone (${tz}).`,
     addImage: 'Add image',
+
     addMedia: 'Add image or video',
     removeVideo: 'Remove video',
     mediaHint: 'PNG, JPEG or GIF up to 5 MB, or one MP4 video (75 KB - 200 MB, 3 s - 30 min). One per post.',
@@ -390,6 +391,22 @@ const en = {
       published: 'Published',
       failed: 'Failed',
     },
+  },
+  prePublish: {
+    title: 'Before you publish',
+    hint: 'Warnings only — you can still schedule or publish.',
+    hookSeeMore: 'The opening may be cut mid-thought before “see more”. Add a line break or end the hook earlier.',
+    hashtagsFew: (n: number) =>
+      n === 0 ? 'No hashtags yet (aim for 3–5).' : `Only ${n} hashtag${n === 1 ? '' : 's'} (aim for 3–5).`,
+    hashtagsMany: (n: number) => `${n} hashtags (aim for 3–5).`,
+    linkInBody: 'There is a URL in the text. Prefer a link card when you can.',
+    neverSay: (words: string) => `Words on the “never say” list: ${words}.`,
+    mixedDirection: (n: number) =>
+      n === 1
+        ? 'One line mixes Hebrew and Latin without a direction mark (use the RLM control).'
+        : `${n} lines mix Hebrew and Latin without a direction mark (use the RLM control).`,
+    unknownNumber: (nums: string) => `Numbers not in the story bank: ${nums}.`,
+    foreignScript: (words: string) => `Unexpected script in the text: ${words}.`,
   },
   auditFields: {
     scheduled_at: 'Scheduled for',
@@ -1740,7 +1757,7 @@ const he: Strings = {
     saveAsTemplate: 'שמירה כתבנית',
     saveAsTemplatePrompt: 'שם לתבנית החדשה',
     savedAsTemplate: 'נשמר כתבנית.',
-    timeZoneNote: (tz: string) => `השעות לפי אזור הזמן של ה-Workspace (${tz}).`,
+    timeZoneNote: (tz: string) => `השעות לפי אזור הזמן של סביבת העבודה (${tz}).`,
     addImage: 'הוספת תמונה',
     addMedia: 'הוספת תמונה או סרטון',
     removeVideo: 'הסרת הסרטון',
@@ -1760,10 +1777,10 @@ const he: Strings = {
     noCampaign: 'ללא קמפיין',
     campaignSaved: 'הקמפיין עודכן.',
     audience: 'קהל',
-    noAudience: 'ללא קהל (אזור הזמן של ה-Workspace)',
+    noAudience: 'ללא קהל (אזור הזמן של סביבת העבודה)',
     inheritedAudience: (name: string) => `מהקמפיין: ${name}`,
     audienceSaved: 'הקהל עודכן.',
-    noAudiencesYet: 'עדיין אין קהלים: כל הפוסטים מדווחים לפי אזור הזמן של ה-Workspace. כותבים ליותר משוק אחד?',
+    noAudiencesYet: 'עדיין אין קהלים: כל הפוסטים מדווחים לפי אזור הזמן של סביבת העבודה. כותבים ליותר משוק אחד?',
     setUpAudiences: 'הגדרת קהלים',
     noAudiencesOption: 'עדיין לא הוגדרו קהלים',
     audienceTime: (time: string, tz: string) => `אצל הקהל זה ${time} (${tz}).`,
@@ -1778,6 +1795,22 @@ const he: Strings = {
       published: 'פורסם',
       failed: 'נכשל',
     },
+  },
+  prePublish: {
+    title: 'לפני הפרסום',
+    hint: 'אזהרות בלבד — אפשר עדיין לתזמן או לפרסם.',
+    hookSeeMore: 'ייתכן שהפתיחה תיחתך באמצע לפני »עוד«. הוסיפו שורה חדשה או סיימו את הפתיחה מוקדם יותר.',
+    hashtagsFew: (n: number) =>
+      n === 0 ? 'אין עדיין האשטגים (מומלץ 3–5).' : n === 1 ? 'האשטג אחד בלבד (מומלץ 3–5).' : `רק ${n} האשטגים (מומלץ 3–5).`,
+    hashtagsMany: (n: number) => `${n} האשטגים (מומלץ 3–5).`,
+    linkInBody: 'יש כתובת בתוך הטקסט. עדיף כרטיס קישור כשאפשר.',
+    neverSay: (words: string) => `מילים מרשימת »לעולם לא לומר«: ${words}.`,
+    mixedDirection: (n: number) =>
+      n === 1
+        ? 'שורה אחת מערבבת עברית ולטינית בלי סימן כיוון (השתמשו בכפתור סימן הימין-לשמאל).'
+        : `${n} שורות מערבבות עברית ולטינית בלי סימן כיוון (השתמשו בכפתור סימן הימין-לשמאל).`,
+    unknownNumber: (nums: string) => `מספרים שלא בבנק הסיפורים: ${nums}.`,
+    foreignScript: (words: string) => `כתב לא צפוי בטקסט: ${words}.`,
   },
   auditFields: {
     scheduled_at: 'מתוזמן ל',
