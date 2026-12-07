@@ -51,10 +51,11 @@ import Icon from './Icon';
 import { truncateCodePoints } from './textCut';
 import { askConfirm, askText } from './dialogs';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
+import PrePublishChecklist from './PrePublishChecklist';
+import { SEE_MORE_AT } from './prePublish';
 import { currentMembership } from './workspace';
 
 const MAX_CHARS = 3000;
-const SEE_MORE_AT = 210; // LinkedIn cuts the feed preview at roughly this many characters
 const PLACEHOLDER_RE = /\{\{([A-Za-z0-9_\u058f-\u05ff]{1,32})\}\}/g;
 
 function leftoverPlaceholders(body: string): string[] {
@@ -1271,6 +1272,7 @@ export default function Posts({
           </button>
         </div>
         <Preview name={accountName} body={draft.body} media={draft.media[0]} link={draft.link} imported={imported} />
+        {textEditable && <PrePublishChecklist body={draft.body} />}
         {fullPreview && (
           <FullPreview
             name={accountName}

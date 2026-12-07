@@ -908,6 +908,17 @@ details.unmeasured[open] summary { margin-bottom: 12px; }
   color: var(--text);
   border: 1px solid color-mix(in srgb, #c9a227 45%, var(--border));
 }
+.pre-publish {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #c9a227 12%, var(--panel));
+  border: 1px solid color-mix(in srgb, #c9a227 40%, var(--border));
+}
+.pre-publish-title { font-weight: 600; font-size: var(--fs-sm); margin: 0 0 2px; }
+.pre-publish-hint { margin: 0 0 6px; }
+.pre-publish-list { margin: 0; padding-inline-start: 1.2em; display: flex; flex-direction: column; gap: 4px; }
+.pre-publish-item { font-size: var(--fs-sm); }
 .ai-foreign {
   background: color-mix(in srgb, #c9a227 35%, transparent);
   color: inherit;

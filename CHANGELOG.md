@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Format starter pack (#79): twenty-four ready templates (12 English, 12 Hebrew) importable from
   Templates. Skips names that already exist; never overwrites. Placeholders match the existing
   template system (``{{name}}``, ``{{topic}}``, and similar).
+- Pre-publish check (#80): live warnings in the post editor before submit/schedule/publish —
+  hook vs “see more”, hashtag count (3–5), URL in body, mixed-direction lines, foreign scripts,
+  and hooks for never-say / story-bank numbers. Warnings only; never blocks.
 
 ## [0.17.5] - 2026-12-05
 
