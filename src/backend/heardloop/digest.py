@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from heardloop.domain.workflow import PostStatus
 from heardloop.models import Post, PostMetric, Workspace, WorkspaceRole
 from heardloop.notify import members_with_roles, notify
+from heardloop.streak import posting_streak
 
 log = logging.getLogger("heardloop.digest")
 
@@ -97,6 +98,7 @@ async def build_digest(db: AsyncSession, ws: Workspace, now: datetime) -> dict[s
         engagement = sum(v for v in (metric.reactions, metric.comments, metric.reposts, metric.saves) if v)
         if best is None or engagement > best[0]:
             best = (engagement, str(post_id))
+    streak = await posting_streak(db, ws, now)
     return {
         "week": f"{week_start.isocalendar()[0]}-W{week_start.isocalendar()[1]:02d}",
         "published_last_week": int(published),
@@ -104,6 +106,8 @@ async def build_digest(db: AsyncSession, ws: Workspace, now: datetime) -> dict[s
         "waiting_approval": int(waiting),
         "best_post": {"engagement": best[0], "post_id": best[1]} if best else None,
         "unmeasured": unmeasured,
+        "streak_weeks": streak["streak_weeks"],
+        "suggested_format": streak["suggested_format"],
     }
 
 

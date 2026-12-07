@@ -696,12 +696,21 @@ class CalendarItem(BaseModel):
     can_reschedule: bool
 
 
+class StreakOut(BaseModel):
+    """Posting streak (#88): consecutive ISO weeks with a published post."""
+
+    streak_weeks: int
+    weeks: list[str]  # e.g. ["2026-W40", ...] recent active weeks
+    suggested_format: str  # lesson | story | checklist | question | tip | opinion
+
+
 class CalendarOut(BaseModel):
     time_zone: str
     start: date
     end: date
     items: list[CalendarItem]
     truncated: bool = False  # more than MAX_ITEMS posts in the range
+    streak: StreakOut | None = None
 
 
 # ---- Metrics and reports (FR-21 to FR-28) ----

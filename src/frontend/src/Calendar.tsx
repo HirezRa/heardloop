@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ApiError, getCalendar, schedulePost, type CalendarItem, type Me } from './api';
+import { ApiError, getCalendar, schedulePost, type CalendarItem, type Me, type PostingStreak } from './api';
 import { LOCALE, t } from './i18n';
 import { formatDay } from './dates';
 import { displaySnippet } from './postText';
@@ -36,6 +36,16 @@ function startOfWeek(d: Date): Date {
   return addDays(d, -((d.getDay() - weekStart() + 7) % 7));
 }
 
+/** ISO week label matching the API (e.g. 2026-W12). */
+function isoWeekLabel(d: Date): string {
+  const tmp = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = tmp.getUTCDay() || 7;
+  tmp.setUTCDate(tmp.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+  const week = Math.ceil((((tmp.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  return `${tmp.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
 function visibleRange(anchor: Date, view: View): Date[] {
   if (view === 'week') {
     const s = startOfWeek(anchor);
@@ -70,6 +80,7 @@ export default function Calendar({ me, onOpenPost }: { me: Me; onOpenPost: (post
   const [anchor, setAnchor] = useState(() => new Date());
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [truncated, setTruncated] = useState(false);
+  const [streak, setStreak] = useState<PostingStreak | null>(null);
   const [tzReady, setTzReady] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overDay, setOverDay] = useState<string | null>(null);
@@ -96,6 +107,7 @@ export default function Calendar({ me, onOpenPost }: { me: Me; onOpenPost: (post
           if (isCancelled()) return;
           setItems(res.items);
           setTruncated(res.truncated);
+          setStreak(res.streak ?? null);
           setTimeZone(res.time_zone);
           setLoading(false);
         })
@@ -229,6 +241,13 @@ export default function Calendar({ me, onOpenPost }: { me: Me; onOpenPost: (post
         </div>
       </div>
       <p className="muted small cal-hint">{t.calendar.hint(timeZone)}</p>
+      {streak && (
+        <p className="cal-streak" role="status">
+          {streak.streak_weeks > 0
+            ? t.calendar.streak(streak.streak_weeks, t.calendar.formats[streak.suggested_format as keyof typeof t.calendar.formats] ?? streak.suggested_format)
+            : t.calendar.streakNone(t.calendar.formats[streak.suggested_format as keyof typeof t.calendar.formats] ?? streak.suggested_format)}
+        </p>
+      )}
       <details className="cal-help">
         <summary>{t.ux.calHelpTitle}</summary>
         <p className="muted small">{t.ux.calKeyboardHint}</p>
@@ -250,6 +269,7 @@ export default function Calendar({ me, onOpenPost }: { me: Me; onOpenPost: (post
             key === today && 'today',
             overDay === key && 'drop',
             dragging && key < today && 'no-drop',
+            streak?.weeks.includes(isoWeekLabel(d)) && 'streak-week',
           ]
             .filter(Boolean)
             .join(' ');

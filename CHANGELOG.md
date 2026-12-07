@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Schedule time picker (#117): clock popover next to the schedule time (24h, 5-minute steps,
   keyboard arrows, quick picks, audience/workspace time zone). Typing stays possible and wins.
   Campaign dates stay date-only.
+- Posting streak (#88): calendar shows consecutive weeks with a published post, a suggested next
+  format, and the weekly digest includes a streak line.
 
 ## [0.17.5] - 2026-12-05
 
