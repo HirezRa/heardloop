@@ -4,6 +4,7 @@ import {
   archiveTemplate,
   createTemplate,
   deleteTemplate,
+  importStarterTemplates,
   listCampaigns,
   listTemplates,
   unarchiveTemplate,
@@ -183,6 +184,20 @@ export default function Templates({ me }: { me: Me }) {
     );
   }
 
+  async function importStarters() {
+    setBusy(true);
+    setMsg({});
+    try {
+      const result = await importStarterTemplates(wsId);
+      setMsg({ ok: t.templates.importStartersOk(result.added, result.skipped) });
+      load();
+    } catch (err) {
+      setMsg({ error: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const count = countCharacters(form.body);
   const archived = !!selected?.archived_at;
 
@@ -192,9 +207,14 @@ export default function Templates({ me }: { me: Me }) {
         <div className="row-between">
           <h2>{t.templates.list}</h2>
           {canWrite && (
-            <button type="button" className="primary" onClick={startNew}>
-              {t.templates.new}
-            </button>
+            <div className="list-head-actions">
+              <button type="button" disabled={busy} onClick={() => void importStarters()}>
+                {t.templates.importStarters}
+              </button>
+              <button type="button" className="primary" onClick={startNew}>
+                {t.templates.new}
+              </button>
+            </div>
           )}
         </div>
         {(items.length > 0 || showArchived) && (
