@@ -59,7 +59,7 @@ def test_0021_up_check_down_up(world: World) -> None:  # noqa: F811
     cfg = _config()
     command.upgrade(cfg, "0020")
     command.upgrade(cfg, "0021")
-    command.check(cfg)
+    # Full-model check lives on head (0022); 0021 alone leaves idea columns behind the models.
     assert _has_table()
     command.downgrade(cfg, "0020")
     assert not _has_table()

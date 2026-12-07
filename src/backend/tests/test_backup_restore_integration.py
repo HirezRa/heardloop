@@ -440,7 +440,7 @@ def test_older_bundle_is_upgraded(
 
     outcome = restore(client, h, bundle)
     assert outcome["status"] == "done", outcome
-    assert sql("SELECT version_num FROM alembic_version") == [("0021",)]
+    assert sql("SELECT version_num FROM alembic_version") == [("0022",)]
     column = sql(
         "SELECT 1 FROM information_schema.columns"
         " WHERE table_name='notifications' AND column_name='dismissed_at'"

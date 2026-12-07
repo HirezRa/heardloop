@@ -50,7 +50,7 @@ def test_0019_up_check_down_up(world: World) -> None:  # noqa: F811
     cfg = _config()
     command.upgrade(cfg, "0018")
     command.upgrade(cfg, "0019")
-    # Full-model check lives on head (0021); 0019 alone leaves later columns behind the models.
+    # Full-model check lives on head; 0019 alone leaves later columns behind the models.
     cols = asyncio.run(
         _sql(
             "SELECT 1 FROM information_schema.columns "
