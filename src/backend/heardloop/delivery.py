@@ -241,6 +241,11 @@ def render_email(n: Notification, workspace_name: str) -> tuple[str, str]:
             f"Scheduled this week: {d.get('scheduled_this_week', 0)}",
             f"Waiting for approval: {d.get('waiting_approval', 0)}",
         ]
+        if d.get("streak_weeks"):
+            lines.append(
+                f"Posting streak: {d['streak_weeks']} week(s) in a row. "
+                f"Suggested format next: {d.get('suggested_format') or 'lesson'}."
+            )
         if best:
             lines.append(
                 f"Strongest recent post: {best.get('engagement', 0)} interactions - "

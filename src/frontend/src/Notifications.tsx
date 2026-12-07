@@ -34,8 +34,18 @@ function describe(n: AppNotification): string {
       return t.notifications.kinds.expiring(d.account_name ?? '', (d.expires_at ?? '').slice(0, 10));
     case 'account.reconnect_needed':
       return t.notifications.kinds.reconnectNeeded(publishErrorReasonLabel(d.reason ?? ''));
-    case 'digest.weekly':
-      return t.notifications.kinds.digest(Number(d.published_last_week ?? 0), Number(d.scheduled_this_week ?? 0), Number(d.unmeasured ?? 0));
+    case 'digest.weekly': {
+      const formatKey = String(d.suggested_format ?? '');
+      const formatLabel =
+        (t.calendar.formats as Record<string, string>)[formatKey] ?? (formatKey || undefined);
+      return t.notifications.kinds.digest(
+        Number(d.published_last_week ?? 0),
+        Number(d.scheduled_this_week ?? 0),
+        Number(d.unmeasured ?? 0),
+        Number(d.streak_weeks ?? 0) || undefined,
+        formatLabel,
+      );
+    }
     case 'backup.stale':
       return d.reason === 'missing'
         ? t.notifications.kinds.backupMissing

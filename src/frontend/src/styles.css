@@ -537,6 +537,8 @@ h1, .page-title { font-size: var(--fs-2xl); line-height: var(--lh-heading); font
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--border); gap: 1px; margin-top: 8px; box-shadow: var(--shadow); }
 .cal-head { background: var(--panel); padding: 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); text-align: center; }
 .cal-day { background: var(--panel); min-height: 110px; padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cal-day.streak-week { background: color-mix(in srgb, var(--accent-text) 6%, var(--panel)); }
+.cal-streak { margin: 0 0 10px; font-size: var(--fs-sm); }
 .cal-week .cal-day { min-height: 360px; }
 .cal-day.outside { background: var(--bg); }
 .cal-day.outside .cal-date { color: var(--muted); }

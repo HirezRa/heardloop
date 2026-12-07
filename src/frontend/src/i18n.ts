@@ -552,6 +552,19 @@ const en = {
     noText: '(no text)',
     imported: 'Imported post',
     truncated: 'Too many posts to show them all here. Use the week view.',
+    streak: (weeks: number, format: string) =>
+      weeks === 1
+        ? `Posting streak: 1 week. Suggested format next: ${format}.`
+        : `Posting streak: ${weeks} weeks. Suggested format next: ${format}.`,
+    streakNone: (format: string) => `No posting streak yet. Suggested format to start: ${format}.`,
+    formats: {
+      lesson: 'numbered lesson',
+      story: 'short story',
+      checklist: 'checklist',
+      question: 'question to the network',
+      tip: 'tip of the week',
+      opinion: 'unpopular opinion',
+    },
   },
   campaigns: {
     list: 'Campaigns',
@@ -651,8 +664,11 @@ const en = {
       expiring: (name: string, date: string) => `The LinkedIn connection "${name}" expires on ${date}. Reconnect it.`,
       reconnectNeeded: (reason: string) =>
         `A LinkedIn connection needs reconnecting (${reason || 'unknown'}). Posts for that account fail until then.`,
-      digest: (published: number, scheduled: number, unmeasured: number) =>
-        `Your week: ${published} published, ${scheduled} scheduled, ${unmeasured} without metrics.`,
+      digest: (published: number, scheduled: number, unmeasured: number, streakWeeks?: number, format?: string) => {
+        const base = `Your week: ${published} published, ${scheduled} scheduled, ${unmeasured} without metrics.`;
+        if (!streakWeeks) return base;
+        return `${base} Streak: ${streakWeeks} week${streakWeeks === 1 ? '' : 's'}${format ? ` · try a ${format}` : ''}.`;
+      },
       backupStale: (hours: number) => `The last backup is ${hours} hours old. Check the backup service.`,
       backupMissing: 'No backup has been found since Heardloop started. Check the backup service.',
       backupFailed: (error: string) => `The last backup failed (${error || 'unknown'}). Check the backup service.`,
@@ -1964,6 +1980,19 @@ const he: Strings = {
     noText: '(ללא טקסט)',
     imported: 'פוסט מיובא',
     truncated: 'יש יותר מדי פוסטים להצגה כאן. אפשר לעבור לתצוגת שבוע.',
+    streak: (weeks: number, format: string) =>
+      weeks === 1
+        ? `רצף פרסום: שבוע אחד. פורמט מוצע הבא: ${format}.`
+        : `רצף פרסום: ${weeks} שבועות. פורמט מוצע הבא: ${format}.`,
+    streakNone: (format: string) => `עדיין אין רצף פרסום. פורמט מוצע להתחלה: ${format}.`,
+    formats: {
+      lesson: 'שיעור ממוספר',
+      story: 'סיפור קצר',
+      checklist: 'רשימת בדיקה',
+      question: 'שאלה לרשת',
+      tip: 'טיפ השבוע',
+      opinion: 'דעה לא פופולרית',
+    },
   },
   campaigns: {
     list: 'קמפיינים',
@@ -2063,8 +2092,11 @@ const he: Strings = {
       expiring: (name: string, date: string) => `החיבור ללינקדאין "${name}" יפוג ב-${date}. יש לחבר מחדש.`,
       reconnectNeeded: (reason: string) =>
         `חיבור לינקדאין דורש חיבור מחדש (${reason || 'לא ידוע'}). פוסטים של החשבון נכשלים עד אז.`,
-      digest: (published: number, scheduled: number, unmeasured: number) =>
-        `השבוע שלך: ${published} פורסמו, ${scheduled} מתוזמנים, ${unmeasured} בלי מדדים.`,
+      digest: (published: number, scheduled: number, unmeasured: number, streakWeeks?: number, format?: string) => {
+        const base = `השבוע שלך: ${published} פורסמו, ${scheduled} מתוזמנים, ${unmeasured} בלי מדדים.`;
+        if (!streakWeeks) return base;
+        return `${base} רצף: ${streakWeeks} שבוע${streakWeeks === 1 ? '' : 'ות'}${format ? ` · נסו ${format}` : ''}.`;
+      },
       backupStale: (hours: number) => `הגיבוי האחרון בן ${hours} שעות. כדאי לבדוק את שירות הגיבוי.`,
       backupMissing: 'לא נמצא גיבוי מאז ש-Heardloop עלה. כדאי לבדוק את שירות הגיבוי.',
       backupFailed: (error: string) => `הגיבוי האחרון נכשל (${error || 'לא ידוע'}). כדאי לבדוק את שירות הגיבוי.`,

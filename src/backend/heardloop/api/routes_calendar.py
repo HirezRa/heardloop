@@ -12,10 +12,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, or_, select
 
 from heardloop.api.deps import Db, WorkspaceAccess, require_client_header, require_permission
-from heardloop.api.schemas import CalendarItem, CalendarOut
+from heardloop.api.schemas import CalendarItem, CalendarOut, StreakOut
 from heardloop.auth.permissions import Permission, has_permission
 from heardloop.domain.workflow import PostStatus
 from heardloop.models import Campaign, LinkedInAccount, Post, PostVersion, Workspace
+from heardloop.streak import posting_streak
+from heardloop.timeutil import utcnow
 
 router = APIRouter(
     prefix="/api/v1/workspaces/{workspace_id}/calendar",
@@ -91,4 +93,8 @@ async def calendar(
             )
         )
     items.sort(key=lambda i: i.at)
-    return CalendarOut(time_zone=tz.key, start=start, end=end, items=items, truncated=truncated)
+    streak_data = await posting_streak(db, ws, utcnow()) if ws else None
+    streak = StreakOut(**streak_data) if streak_data else None
+    return CalendarOut(
+        time_zone=tz.key, start=start, end=end, items=items, truncated=truncated, streak=streak
+    )

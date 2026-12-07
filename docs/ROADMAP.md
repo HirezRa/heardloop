@@ -46,7 +46,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 16 | Hook library and variants (#85) | Learn | Medium | 🗓️ |
 | 17 | Idea backlog (#86) | Planning | Medium | 🗓️ |
 | 18 | Repurpose a strong post (#87) | Writing | Low-Medium | 🗓️ |
-| 19 | Posting streak (#88) | Planning | Low-Medium | 🗓️ |
+| 19 | Posting streak (#88) | Planning | Low-Medium | ✅ |
 | 20 | Draft-only API for agents (#89) | Integrations | Medium | 🗓️ |
 | 21 | Graphics and carousels | Media | High | 💤 |
 | 24 | Schedule time picker: clock popover plus typing (#117) | Planning | Low-Medium | ✅ |
@@ -179,8 +179,7 @@ From a published post: a shorter version, a version in the other language (trans
 another format. Lands as a new draft, so approval still applies. Effort: low to medium.
 
 ### 5.5 Posting streak (#88)
-Calendar view of weeks with at least one post, the next suggested format, and a line in the weekly digest.
-Effort: low to medium.
+Done: calendar streak banner + week highlighting, suggested next format, weekly digest line.
 
 ### 5.6 Schedule time picker (#117)
 Done: clock popover on schedule/reschedule fields (24h, 5-minute steps, arrows, quick picks including best

@@ -959,12 +959,22 @@ export interface CalendarItem {
   can_reschedule: boolean;
 }
 
+export interface PostingStreak {
+  streak_weeks: number;
+  weeks: string[];
+  suggested_format: string;
+}
+
 /** start/end: YYYY-MM-DD, inclusive, in the workspace time zone (at most 62 days). */
 export const getCalendar = (id: string, start: string, end: string) =>
-  request<{ time_zone: string; start: string; end: string; items: CalendarItem[]; truncated: boolean }>(
-    'GET',
-    `${ws(id)}/calendar?start=${start}&end=${end}`,
-  );
+  request<{
+    time_zone: string;
+    start: string;
+    end: string;
+    items: CalendarItem[];
+    truncated: boolean;
+    streak?: PostingStreak | null;
+  }>('GET', `${ws(id)}/calendar?start=${start}&end=${end}`);
 
 // ---- Notifications ----
 
