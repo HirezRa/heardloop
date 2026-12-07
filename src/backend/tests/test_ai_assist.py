@@ -146,8 +146,10 @@ def test_temperature_for_actions() -> None:
     assert ai_assist.temperature_for(AssistAction.IMPROVE, None) == 0.2
     assert ai_assist.temperature_for(AssistAction.FIX, None) == 0.2
     assert ai_assist.temperature_for(AssistAction.TRANSLATE_EN, None) == 0.2
+    assert ai_assist.temperature_for(AssistAction.REFORMAT, None) == 0.2
     assert ai_assist.temperature_for(AssistAction.IMPROVE, AssistTone.BOLD) == 0.4
     assert ai_assist.temperature_for(AssistAction.HASHTAGS, None) == 0.4
+    assert "different LinkedIn format" in ai_assist._TASKS[AssistAction.REFORMAT]
 
 
 def test_parse_hashtags() -> None:

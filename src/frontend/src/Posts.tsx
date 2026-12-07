@@ -14,6 +14,7 @@ import {
   getBestTimes,
   postAction,
   promoteIdea,
+  repurposePost,
   rejectPost,
   restorePostVersion,
   savePostAsTemplate,
@@ -33,6 +34,7 @@ import {
   type PostStatus,
   type PostTemplate,
   type PostVersion,
+  type RepurposeMode,
 } from './api';
 import { t } from './i18n';
 import { publishErrorReasonLabel, publishErrorText } from './publishErrors';
@@ -1150,6 +1152,59 @@ export default function Posts({
               {t.posts.viewOnLinkedIn}
             </a>
           </p>
+        )}
+        {selected?.status === 'published' && canWrite && (
+          <details className="repurpose">
+            <summary>{t.posts.repurpose}</summary>
+            <p className="muted small">{t.posts.repurposeHint}</p>
+            <div className="actions">
+              {(
+                [
+                  { mode: 'copy' as RepurposeMode, label: t.posts.repurposeCopy },
+                  ...(me.ai_assist
+                    ? [
+                        { mode: 'shorten' as RepurposeMode, label: t.posts.repurposeShorten },
+                        { mode: 'translate_en' as RepurposeMode, label: t.posts.repurposeTranslateEn },
+                        { mode: 'translate_he' as RepurposeMode, label: t.posts.repurposeTranslateHe },
+                        { mode: 'reformat' as RepurposeMode, label: t.posts.repurposeReformat },
+                      ]
+                    : []),
+                ]
+              ).map(({ mode, label }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  disabled={busy || !selected.body.trim()}
+                  onClick={() => {
+                    void (async () => {
+                      setBusy(true);
+                      setMsg({});
+                      try {
+                        const out = await repurposePost(wsId, selected.id, mode);
+                        const created = out.post;
+                        setItems((list) => [created, ...list.filter((p) => p.id !== created.id)]);
+                        setSelected(created);
+                        setDraft(draftFromPost(created));
+                        revealEditor();
+                        const foreign =
+                          out.warnings.includes('foreign_script') && out.foreign_words.length
+                            ? ` ${t.ai.foreignScript(out.foreign_words.join(', '))}`
+                            : '';
+                        setMsg({ ok: `${t.posts.repurposed}${foreign}` });
+                        load();
+                      } catch (err) {
+                        setMsg({ error: errorText(err) });
+                      } finally {
+                        setBusy(false);
+                      }
+                    })();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </details>
         )}
         {selected?.status === 'scheduled' && selected.scheduled_at && (
           <p className="ok">

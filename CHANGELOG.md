@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Posts, filtered as Ideas / \u05e8\u05e2\u05d9\u05d5\u05e0\u05d5\u05ea, edited, and promoted to
   draft. They cannot be scheduled or published until then. Calendar, approvals, reports and CSV
   ignore them (published-only / pending-approval paths).
+- Repurpose a strong post (#87): from a published post, copy into a new draft (no AI required), or
+  shorten / translate / reformat via the existing assist path (clean_output + foreign_script
+  warning, Settings model). Approval still applies to the new draft.
 
 ## [0.17.5] - 2026-12-05
 

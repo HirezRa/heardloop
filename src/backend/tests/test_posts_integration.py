@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from heardloop.domain.workflow import PostStatus
 from heardloop.models import LinkedInAccount, LinkedInAccountType, Post, Workspace
 from heardloop.security.crypto import TokenProtector
 from tests.test_auth_integration import HDR, World, _query, client, login, world  # noqa: F401
@@ -267,6 +268,37 @@ def test_link_preview_endpoint(client: TestClient, world: World, monkeypatch: py
         f"{_base(world)}/link-preview", json={"url": "https://example.com/fail"}, headers=_h(client)
     )
     assert bad.status_code == 422 and bad.json()["detail"] == "link_preview_failed:blocked_destination"
+
+
+def test_repurpose_copy_creates_draft(client: TestClient, world: World) -> None:  # noqa: F811
+    """Copy a published post into a new draft without AI (#87)."""
+    asyncio.run(_set_require_approval(world, False))
+    acc = asyncio.run(_add_account(world))
+    login(client, "editor@example.com")
+    post = _create(client, world, acc, body="A strong published post")
+    url = f"{_base(world)}/{post['id']}"
+    assert URL
+    engine = create_async_engine(URL)
+
+    async def _publish() -> None:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            row = await db.get(Post, uuid.UUID(post["id"]))
+            assert row is not None
+            row.status = PostStatus.PUBLISHED
+            row.published_at = datetime.now(UTC)
+            await db.commit()
+        await engine.dispose()
+
+    asyncio.run(_publish())
+    res = client.post(f"{url}/repurpose", json={"mode": "copy"}, headers=_h(client))
+    assert res.status_code == 201, res.text
+    out = res.json()
+    assert out["post"]["status"] == "draft"
+    assert out["post"]["body"] == "A strong published post"
+    assert out["post"]["id"] != post["id"]
+    assert out["warnings"] == []
+    draft_url = f"{_base(world)}/{out['post']['id']}/repurpose"
+    assert client.post(draft_url, json={"mode": "copy"}, headers=_h(client)).status_code == 409
 
 
 def test_idea_promote_and_not_schedulable(client: TestClient, world: World) -> None:  # noqa: F811

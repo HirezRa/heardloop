@@ -45,7 +45,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 15 | "What worked" loop from reports to writing (#90) | Learn | Medium | 🗓️ |
 | 16 | Hook library and variants (#85) | Learn | Medium | 🗓️ |
 | 17 | Idea backlog (#86) | Planning | Medium | ✅ |
-| 18 | Repurpose a strong post (#87) | Writing | Low-Medium | 🗓️ |
+| 18 | Repurpose a strong post (#87) | Writing | Low-Medium | ✅ |
 | 19 | Posting streak (#88) | Planning | Low-Medium | ✅ |
 | 20 | Draft-only API for agents (#89) | Integrations | Medium | 🗓️ |
 | 21 | Graphics and carousels | Media | High | 💤 |
@@ -175,8 +175,8 @@ Calendar, approvals, reports and CSV ignore ideas. Topics-by-formats calendar gr
 ideas can follow later.
 
 ### 5.4 Repurpose a strong post (#87)
-From a published post: a shorter version, a version in the other language (translate exists), the same idea in
-another format. Lands as a new draft, so approval still applies. Effort: low to medium.
+Done: from a published post, copy as a new draft without AI, or shorten / translate / reformat through
+assist. The new draft keeps account, campaign and audience; approval still applies.
 
 ### 5.5 Posting streak (#88)
 Done: calendar streak banner + week highlighting, suggested next format, weekly digest line.

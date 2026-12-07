@@ -3,7 +3,16 @@ import { ApiError, aiAssist, type AssistAction, type AssistTone } from './api';
 import { appendTag } from './HashtagPicker';
 import { t } from './i18n';
 
-const ACTIONS: AssistAction[] = ['improve', 'shorten', 'hook', 'fix', 'hashtags', 'translate_en', 'translate_he'];
+const ACTIONS: AssistAction[] = [
+  'improve',
+  'shorten',
+  'hook',
+  'fix',
+  'hashtags',
+  'translate_en',
+  'translate_he',
+  'reformat',
+];
 const TONES: AssistTone[] = ['professional', 'friendly', 'bold'];
 
 interface Suggestion {

@@ -629,7 +629,16 @@ export const updatePost = (
 ) => request<Post>('PATCH', post(id, postId), body);
 export const fetchLinkPreview = (id: string, url: string) =>
   request<LinkPreview>('POST', `${posts(id)}/link-preview`, { url });
-export type AssistAction = 'improve' | 'shorten' | 'hook' | 'fix' | 'hashtags' | 'translate_en' | 'translate_he';
+export type AssistAction =
+  | 'improve'
+  | 'shorten'
+  | 'hook'
+  | 'fix'
+  | 'hashtags'
+  | 'translate_en'
+  | 'translate_he'
+  | 'reformat';
+export type RepurposeMode = 'copy' | 'shorten' | 'translate_en' | 'translate_he' | 'reformat';
 export type AssistTone = 'professional' | 'friendly' | 'bold';
 export interface AssistResult {
   text: string | null;
@@ -726,6 +735,13 @@ export const postAction = (
 /** Turn an idea into a draft (#86). Ideas cannot be scheduled or published until then. */
 export const promoteIdea = (id: string, postId: string) =>
   request<Post>('POST', `${post(id, postId)}/promote`);
+/** New draft from a published post (#87). `copy` works without AI. */
+export const repurposePost = (id: string, postId: string, mode: RepurposeMode = 'copy') =>
+  request<{ post: Post; warnings: string[]; foreign_words: string[] }>(
+    'POST',
+    `${post(id, postId)}/repurpose`,
+    { mode },
+  );
 export const rejectPost = (id: string, postId: string, comment: string) =>
   request<Post>('POST', `${post(id, postId)}/reject`, { comment });
 /** localTime = "YYYY-MM-DDTHH:mm", interpreted by the server in the workspace time zone. */

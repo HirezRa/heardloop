@@ -562,6 +562,12 @@ class AssistOut(BaseModel):
     foreign_words: list[str] = Field(default_factory=list)
 
 
+class RepurposeRequest(Strict):
+    """Create a new draft from a published post (#87). `copy` needs no AI; other modes use assist."""
+
+    mode: Literal["copy", "shorten", "translate_en", "translate_he", "reformat"] = "copy"
+
+
 class LinkPreviewOut(BaseModel):
     url: str
     title: str | None
@@ -594,6 +600,12 @@ class PostOut(BaseModel):
     last_review_comment: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class RepurposeOut(BaseModel):
+    post: PostOut
+    warnings: list[str] = Field(default_factory=list)
+    foreign_words: list[str] = Field(default_factory=list)
 
 
 class PostVersionOut(BaseModel):

@@ -13,7 +13,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from heardloop import audit
-from heardloop.ai_assist import AssistError, assist
+from heardloop.ai_assist import AssistAction, AssistError, assist
 from heardloop.ai_runtime import resolve_endpoint
 from heardloop.api.deps import Db, WorkspaceAccess, client_ip, require_client_header, require_permission
 from heardloop.api.post_approval import version_approved
@@ -32,6 +32,8 @@ from heardloop.api.schemas import (
     PostUpdate,
     PostVersionOut,
     RejectRequest,
+    RepurposeOut,
+    RepurposeRequest,
     RestoreOut,
     ScheduleRequest,
 )
@@ -638,6 +640,74 @@ async def promote_idea(post_id: uuid.UUID, access: WriteAccess, request: Request
     _record(db, access, request, "post.promoted", post)
     await db.commit()
     return await _out(db, post)
+
+
+_REPURPOSE_ACTIONS: dict[str, AssistAction] = {
+    "shorten": AssistAction.SHORTEN,
+    "translate_en": AssistAction.TRANSLATE_EN,
+    "translate_he": AssistAction.TRANSLATE_HE,
+    "reformat": AssistAction.REFORMAT,
+}
+
+
+@router.post("/{post_id}/repurpose", status_code=status.HTTP_201_CREATED)
+async def repurpose_post(
+    post_id: uuid.UUID, body: RepurposeRequest, access: WriteAccess, request: Request, db: Db
+) -> RepurposeOut:
+    """New draft from a published post (#87). `copy` needs no AI; other modes use the assist path."""
+    source = await _locked_post(db, access, post_id)
+    if source.status != PostStatus.PUBLISHED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "post_not_published")
+    version = await db.get(PostVersion, source.current_version_id) if source.current_version_id else None
+    if version is None or not version.body.strip():
+        raise HTTPException(status.HTTP_409_CONFLICT, "body_required")
+    text = version.body
+    warnings: list[str] = []
+    foreign_words: list[str] = []
+    if body.mode != "copy":
+        settings = get_settings()
+        endpoint = await resolve_endpoint(db, protector=request.app.state.token_protector, settings=settings)
+        if not endpoint.ai_configured:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "ai_not_configured")
+        if not _assist_allowed(access.principal.user.id, utcnow()):
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
+        action = _REPURPOSE_ACTIONS[body.mode]
+        try:
+            async with _ASSIST_SLOTS:
+                result = await assist(request.app.state.http, endpoint, action, text, None)
+        except AssistError as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"ai_failed:{exc.code}") from None
+        if not result.text or not result.text.strip():
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "ai_failed:empty")
+        text = result.text
+        warnings = list(result.warnings)
+        foreign_words = list(result.foreign_words)
+    await _account(db, access.workspace_id, source.account_id)
+    now = utcnow()
+    draft = Post(
+        workspace_id=access.workspace_id,
+        account_id=source.account_id,
+        campaign_id=source.campaign_id,
+        audience_id=source.audience_id,
+        status=PostStatus.DRAFT,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(draft)
+    await db.flush()
+    new_version = PostVersion(
+        post_id=draft.id,
+        body=text,
+        media_ids=[],
+        author_id=access.principal.user.id,
+        created_at=now,
+    )
+    db.add(new_version)
+    await db.flush()
+    draft.current_version_id = new_version.id
+    _record(db, access, request, "post.repurposed", draft, source_id=str(source.id), mode=body.mode)
+    await db.commit()
+    return RepurposeOut(post=await _out(db, draft), warnings=warnings, foreign_words=foreign_words)
 
 
 @router.post("/{post_id}/submit")
