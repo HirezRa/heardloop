@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Campaign dates stay date-only.
 - Posting streak (#88): calendar shows consecutive weeks with a published post, a suggested next
   format, and the weekly digest includes a streak line.
+- Idea backlog (#86): status before draft with optional topic/format tags. Ideas can be created in
+  Posts, filtered as Ideas / \u05e8\u05e2\u05d9\u05d5\u05e0\u05d5\u05ea, edited, and promoted to
+  draft. They cannot be scheduled or published until then. Calendar, approvals, reports and CSV
+  ignore them (published-only / pending-approval paths).
 
 ## [0.17.5] - 2026-12-05
 

@@ -535,6 +535,7 @@ export const retryFailedAccountPosts = (id: string, accountId: string) =>
 // ---- Posts ----
 
 export type PostStatus =
+  | 'idea'
   | 'draft'
   | 'pending_approval'
   | 'approved'
@@ -575,6 +576,8 @@ export interface Post {
   linkedin_post_urn: string | null;
   linkedin_url: string | null;
   external_source: string | null; // 'linkedin_export' for posts created by an analytics import
+  idea_topic: string | null;
+  idea_format: string | null;
   last_error: string | null;
   last_review_comment: string | null;
   created_at: string;
@@ -604,6 +607,9 @@ export const createPost = (
     campaign_id?: string | null;
     audience_id?: string | null;
     link?: LinkCard | null;
+    as_idea?: boolean;
+    idea_topic?: string | null;
+    idea_format?: string | null;
   },
 ) => request<Post>('POST', posts(id), body);
 /** campaign_id / audience_id / link: null removes it; leave the field out to keep the current value. */
@@ -617,6 +623,8 @@ export const updatePost = (
     campaign_id?: string | null;
     audience_id?: string | null;
     link?: LinkCard | null;
+    idea_topic?: string | null;
+    idea_format?: string | null;
   },
 ) => request<Post>('PATCH', post(id, postId), body);
 export const fetchLinkPreview = (id: string, url: string) =>
@@ -715,6 +723,9 @@ export const postAction = (
   postId: string,
   action: 'submit' | 'approve' | 'publish-now' | 'unschedule',
 ) => request<Post>('POST', `${post(id, postId)}/${action}`);
+/** Turn an idea into a draft (#86). Ideas cannot be scheduled or published until then. */
+export const promoteIdea = (id: string, postId: string) =>
+  request<Post>('POST', `${post(id, postId)}/promote`);
 export const rejectPost = (id: string, postId: string, comment: string) =>
   request<Post>('POST', `${post(id, postId)}/reject`, { comment });
 /** localTime = "YYYY-MM-DDTHH:mm", interpreted by the server in the workspace time zone. */

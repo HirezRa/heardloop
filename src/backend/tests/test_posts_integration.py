@@ -267,3 +267,37 @@ def test_link_preview_endpoint(client: TestClient, world: World, monkeypatch: py
         f"{_base(world)}/link-preview", json={"url": "https://example.com/fail"}, headers=_h(client)
     )
     assert bad.status_code == 422 and bad.json()["detail"] == "link_preview_failed:blocked_destination"
+
+
+def test_idea_promote_and_not_schedulable(client: TestClient, world: World) -> None:  # noqa: F811
+    """Ideas stay out of schedule/publish until promoted to draft (#86)."""
+    asyncio.run(_set_require_approval(world, False))
+    acc = asyncio.run(_add_account(world))
+    login(client, "editor@example.com")
+    res = client.post(
+        _base(world),
+        json={
+            "account_id": str(acc),
+            "body": "Idea about pricing",
+            "as_idea": True,
+            "idea_topic": "pricing",
+            "idea_format": "story",
+        },
+        headers=_h(client),
+    )
+    assert res.status_code == 201, res.text
+    idea = res.json()
+    assert idea["status"] == "idea"
+    assert idea["idea_topic"] == "pricing" and idea["idea_format"] == "story"
+    url = f"{_base(world)}/{idea['id']}"
+    when = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
+    blocked = client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client))
+    assert blocked.status_code == 409 and blocked.json()["detail"] == "idea_not_schedulable"
+    assert client.post(f"{url}/publish-now", headers=_h(client)).status_code == 409
+    promoted = client.post(f"{url}/promote", headers=_h(client)).json()
+    assert promoted["status"] == "draft"
+    assert promoted["idea_topic"] == "pricing"
+    ideas = client.get(f"{_base(world)}?status=idea", headers=_h(client)).json()
+    assert all(p["id"] != idea["id"] for p in ideas)
+    scheduled = client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client))
+    assert scheduled.status_code == 200 and scheduled.json()["status"] == "scheduled"

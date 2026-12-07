@@ -13,6 +13,7 @@ import {
   listTemplates,
   getBestTimes,
   postAction,
+  promoteIdea,
   rejectPost,
   restorePostVersion,
   savePostAsTemplate,
@@ -77,7 +78,32 @@ type Draft = {
   body: string;
   media: { id: string; url: string; mime_type?: string }[];
   link: LinkCard | null;
+  idea_topic: string;
+  idea_format: string;
+  as_idea: boolean;
 };
+
+const emptyDraft = (accountId = ''): Draft => ({
+  account_id: accountId,
+  body: '',
+  media: [],
+  link: null,
+  idea_topic: '',
+  idea_format: '',
+  as_idea: false,
+});
+
+function draftFromPost(p: Post): Draft {
+  return {
+    account_id: p.account_id,
+    body: p.body,
+    media: p.media,
+    link: p.link,
+    idea_topic: p.idea_topic ?? '',
+    idea_format: p.idea_format ?? '',
+    as_idea: p.status === 'idea',
+  };
+}
 
 const mediaKey = (m: { id: string }[]) => m.map((x) => x.id).join(',');
 const linkKey = (l: LinkCard | null) => (l ? `${l.url}|${l.title}|${l.description ?? ''}` : '');
@@ -88,8 +114,10 @@ function isDraftDirty(selected: Post | null, draft: Draft): boolean {
     ? draft.body !== selected.body ||
         draft.account_id !== selected.account_id ||
         mediaKey(draft.media) !== mediaKey(selected.media) ||
-        linkKey(draft.link) !== linkKey(selected.link)
-    : !!draft.body;
+        linkKey(draft.link) !== linkKey(selected.link) ||
+        draft.idea_topic !== (selected.idea_topic ?? '') ||
+        draft.idea_format !== (selected.idea_format ?? '')
+    : !!draft.body || draft.as_idea || !!draft.idea_topic || !!draft.idea_format;
 }
 
 function errorText(err: unknown): string {
@@ -559,7 +587,7 @@ export default function Posts({
   const [requireApproval, setRequireApproval] = useState(true);
   const [timeZone, setTimeZone] = useState('UTC');
   const [selected, setSelected] = useState<Post | null>(null);
-  const [draft, setDraft] = useState<Draft>({ account_id: '', body: '', media: [], link: null });
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editorHeadingRef = useRef<HTMLHeadingElement>(null);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
@@ -678,7 +706,7 @@ export default function Posts({
 
   useEffect(() => {
     if (selected) {
-      setDraft({ account_id: selected.account_id, body: selected.body, media: selected.media, link: selected.link });
+      setDraft(draftFromPost(selected));
       setPlaceholdersLeft([]);
     }
   }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -731,13 +759,13 @@ export default function Posts({
     document.getElementById(`posts-tab-${next}`)?.focus();
   }
 
-  async function startNew() {
+  async function startNew(asIdea = false) {
     if (!(await confirmDiscard())) return;
     replaceUrl(sectionUrl('posts'));
     setSelected(null);
     setNewCampaignId('');
     setNewAudienceId(audiences.find((a) => a.is_default)?.id ?? '');
-    setDraft({ account_id: active[0]?.id ?? '', body: '', media: [], link: null });
+    setDraft({ ...emptyDraft(active[0]?.id ?? ''), as_idea: asIdea });
     setPlaceholdersLeft([]);
     setMsg({});
     revealEditor();
@@ -784,7 +812,9 @@ export default function Posts({
   }
 
   const status = selected?.status;
-  const editable = !status || ['draft', 'pending_approval', 'approved', 'scheduled', 'failed'].includes(status);
+  const editable =
+    !status || ['idea', 'draft', 'pending_approval', 'approved', 'scheduled', 'failed'].includes(status);
+  const showIdeaFields = (!selected && draft.as_idea) || status === 'idea';
   const imported = !!selected && isImported(selected);
   // An imported post is already live; only its text (and campaign) can still be filled in.
   const importedLive = imported && status === 'published';
@@ -808,7 +838,14 @@ export default function Posts({
     }
     if (!draft.account_id) return setMsg({ error: t.posts.chooseAccount });
     if (linkIncomplete) return setMsg({ error: t.linkCard.titleRequired });
-    if (selected && status !== 'draft' && !(await askConfirm(t.posts.confirmEditResets))) return;
+    if (
+      selected &&
+      status !== 'draft' &&
+      status !== 'idea' &&
+      !(await askConfirm(t.posts.confirmEditResets))
+    ) {
+      return;
+    }
     await run(
       () =>
         selected
@@ -817,6 +854,12 @@ export default function Posts({
               account_id: draft.account_id,
               media_ids: draft.media.map((m) => m.id),
               link: draft.link,
+              ...(status === 'idea'
+                ? {
+                    idea_topic: draft.idea_topic.trim() || null,
+                    idea_format: draft.idea_format.trim() || null,
+                  }
+                : {}),
             })
           : createPost(wsId, {
               account_id: draft.account_id,
@@ -825,6 +868,9 @@ export default function Posts({
               campaign_id: newCampaignId || null,
               audience_id: newAudienceId || null,
               link: draft.link,
+              as_idea: draft.as_idea,
+              idea_topic: draft.as_idea ? draft.idea_topic.trim() || null : undefined,
+              idea_format: draft.as_idea ? draft.idea_format.trim() || null : undefined,
             }),
       t.posts.saved,
     );
@@ -832,7 +878,7 @@ export default function Posts({
 
   const canRestoreVersion =
     !!selected &&
-    (['draft', 'pending_approval', 'approved', 'failed'].includes(selected.status) ||
+    (['idea', 'draft', 'pending_approval', 'approved', 'failed'].includes(selected.status) ||
       (isImported(selected) && selected.status === 'published'));
   const restoreHint = selected?.status === 'scheduled' ? t.posts.restoreScheduledHint : t.posts.restoreNotEditable;
 
@@ -877,6 +923,11 @@ export default function Posts({
           >
             {t.posts.statuses[p.status]}
           </span>
+          {p.status === 'idea' && (p.idea_topic || p.idea_format) && (
+            <span className="badge" title={[p.idea_topic, p.idea_format].filter(Boolean).join(' · ')}>
+              {[p.idea_topic, p.idea_format].filter(Boolean).join(' · ')}
+            </span>
+          )}
           {audienceCodeOf(p) && (
             <span className="badge audience" title={t.posts.audience}>
               <span className="visually-hidden">{t.posts.audience}: </span>
@@ -956,9 +1007,12 @@ export default function Posts({
         </div>
         {canWrite && (
           <div className="tabs-actions">
-            <button type="button" className="primary" onClick={startNew}>
+            <button type="button" className="primary" onClick={() => void startNew(false)}>
               <Icon name="plus" size={16} />
               {t.posts.new}
+            </button>
+            <button type="button" onClick={() => void startNew(true)}>
+              {t.posts.newIdea}
             </button>
             <button
               type="button"
@@ -1053,8 +1107,13 @@ export default function Posts({
         hidden={view !== 'editor'}
       >
         <h2 ref={editorHeadingRef} tabIndex={-1} className="editor-title">
-          {selected ? t.posts.edit : t.posts.new}
+          {selected ? t.posts.edit : draft.as_idea ? t.posts.newIdea : t.posts.new}
         </h2>
+        {showIdeaFields && canWrite && (
+          <p className="muted small" role="status">
+            {t.posts.ideaHint}
+          </p>
+        )}
         {dirty && canWrite && textEditable && (
           <p className="muted small unsaved-note" role="status">
             {t.ux.unsavedNote}
@@ -1114,6 +1173,32 @@ export default function Posts({
           </div>
         )}
         <div className="form wide">
+          {showIdeaFields && (
+            <>
+              <label>
+                {t.posts.ideaTopic}
+                <input
+                  type="text"
+                  value={draft.idea_topic}
+                  maxLength={80}
+                  disabled={!canWrite || !editable}
+                  placeholder={t.posts.ideaTopicPlaceholder}
+                  onChange={(e) => setDraft({ ...draft, idea_topic: e.target.value })}
+                />
+              </label>
+              <label>
+                {t.posts.ideaFormat}
+                <input
+                  type="text"
+                  value={draft.idea_format}
+                  maxLength={64}
+                  disabled={!canWrite || !editable}
+                  placeholder={t.posts.ideaFormatPlaceholder}
+                  onChange={(e) => setDraft({ ...draft, idea_format: e.target.value })}
+                />
+              </label>
+            </>
+          )}
           <label>
             {t.posts.account}
             <select
@@ -1342,6 +1427,16 @@ export default function Posts({
                 {t.posts.saveAsTemplate}
               </button>
             )}
+            {selected && !dirty && status === 'idea' && (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => run(() => promoteIdea(wsId, selected.id), t.posts.promoted)}
+              >
+                {t.posts.promote}
+              </button>
+            )}
             {selected && !dirty && status === 'draft' && requireApproval && (
               <button type="button" disabled={busy} onClick={() => run(() => postAction(wsId, selected.id, 'submit'), t.posts.submitted)}>
                 {t.posts.submit}
@@ -1427,7 +1522,9 @@ export default function Posts({
                 {t.posts.unschedule}
               </button>
             )}
-            {selected && status && ['draft', 'pending_approval', 'approved', 'failed'].includes(status) && (
+            {selected &&
+              status &&
+              ['idea', 'draft', 'pending_approval', 'approved', 'failed'].includes(status) && (
               <button
                 type="button"
                 className="link danger"
@@ -1438,7 +1535,7 @@ export default function Posts({
                       await deletePost(wsId, selected.id);
                       replaceUrl(sectionUrl('posts'));
                       setSelected(null);
-                      setDraft({ account_id: active[0]?.id ?? '', body: '', media: [], link: null });
+                      setDraft(emptyDraft(active[0]?.id ?? ''));
                     }, t.posts.deleted);
                   }
                 }}
@@ -1470,7 +1567,7 @@ export default function Posts({
           restoreHint={restoreHint}
           onRestored={(p) => {
             setSelected(p);
-            setDraft({ account_id: p.account_id, body: p.body, media: p.media, link: p.link });
+            setDraft(draftFromPost(p));
             setMsg({ ok: t.posts.restored });
             load();
           }}

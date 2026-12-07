@@ -444,11 +444,22 @@ class PostCreate(Strict):
     audience_id: uuid.UUID | None = None  # the market this post targets; empty = the campaign's, else none
     media_ids: list[uuid.UUID] = Field(default_factory=list, max_length=1)  # one image per post for now
     link: LinkCard | None = None
+    as_idea: bool = False  # #86: create as idea (cannot schedule until promoted)
+    idea_topic: str | None = Field(default=None, max_length=80)
+    idea_format: str | None = Field(default=None, max_length=64)
 
     @field_validator("body")
     @classmethod
     def _check_body(cls, v: str) -> str:
         return _post_body(v)
+
+    @field_validator("idea_topic", "idea_format")
+    @classmethod
+    def _strip_idea(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
 
 
 class PostUpdate(Strict):
@@ -461,9 +472,19 @@ class PostUpdate(Strict):
     # Same rule: null removes the link card, leaving it out keeps the current one.
     link: LinkCard | None = None
     media_ids: list[uuid.UUID] | None = Field(default=None, max_length=1)  # [] removes the image
+    idea_topic: str | None = Field(default=None, max_length=80)
+    idea_format: str | None = Field(default=None, max_length=64)
 
     # `body` may be empty here (max length is enforced by the field): empty text is valid only for posts
     # created by an import, and `update_post` answers `body_required` for every other post.
+
+    @field_validator("idea_topic", "idea_format")
+    @classmethod
+    def _strip_idea(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
 
 
 class ScheduleRequest(Strict):
@@ -567,6 +588,8 @@ class PostOut(BaseModel):
     linkedin_post_urn: str | None
     linkedin_url: str | None
     external_source: str | None = None  # "linkedin_export" for posts created by an analytics import
+    idea_topic: str | None = None
+    idea_format: str | None = None
     last_error: str | None
     last_review_comment: str | None
     created_at: datetime

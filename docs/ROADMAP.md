@@ -44,7 +44,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 23 | External AI providers: OpenRouter, OpenAI, Anthropic (#115) | AI | Medium | ✅ |
 | 15 | "What worked" loop from reports to writing (#90) | Learn | Medium | 🗓️ |
 | 16 | Hook library and variants (#85) | Learn | Medium | 🗓️ |
-| 17 | Idea backlog (#86) | Planning | Medium | 🗓️ |
+| 17 | Idea backlog (#86) | Planning | Medium | ✅ |
 | 18 | Repurpose a strong post (#87) | Writing | Low-Medium | 🗓️ |
 | 19 | Posting streak (#88) | Planning | Low-Medium | ✅ |
 | 20 | Draft-only API for agents (#89) | Integrations | Medium | 🗓️ |
@@ -170,9 +170,9 @@ Keep the opening of every published post with its numbers. A "3 hooks" action su
 to each one the past post it is based on and how that post did. Effort: medium.
 
 ### 5.3 Idea backlog (#86)
-A status before Draft ("Idea") with topic and format tags. Ideas can arrive through the existing webhook / n8n
-flow (for example from a chat or an e-mail rule) and turn into drafts later. A topics-by-formats grid helps fill
-the calendar. Effort: medium.
+Done: Idea status with topic/format tags, create/promote in Posts, schedule/publish blocked until draft.
+Calendar, approvals, reports and CSV ignore ideas. Topics-by-formats calendar grid and inbound webhook
+ideas can follow later.
 
 ### 5.4 Repurpose a strong post (#87)
 From a published post: a shorter version, a version in the other language (translate exists), the same idea in
