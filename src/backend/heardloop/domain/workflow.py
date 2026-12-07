@@ -4,6 +4,7 @@ from enum import StrEnum
 
 
 class PostStatus(StrEnum):
+    IDEA = "idea"  # backlog before draft (#86); cannot schedule or publish
     DRAFT = "draft"
     PENDING_APPROVAL = "pending_approval"
     APPROVED = "approved"
@@ -17,9 +18,11 @@ S = PostStatus
 
 # (from, to) -> allowed when approval is required? / allowed when it is not?
 _RULES: dict[tuple[PostStatus, PostStatus], tuple[bool, bool]] = {
+    (S.IDEA, S.DRAFT): (True, True),  # promote idea to draft
     (S.DRAFT, S.PENDING_APPROVAL): (True, False),
     (S.DRAFT, S.SCHEDULED): (False, True),
     (S.DRAFT, S.PUBLISHING): (False, True),
+    (S.DRAFT, S.IDEA): (True, True),  # demote draft back to idea (optional)
     (S.PENDING_APPROVAL, S.APPROVED): (True, True),
     (S.PENDING_APPROVAL, S.DRAFT): (True, True),  # rejected with a comment
     (S.APPROVED, S.SCHEDULED): (True, True),

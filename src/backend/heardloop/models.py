@@ -254,6 +254,9 @@ class Post(Base):
     account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("linkedin_accounts.id", ondelete="RESTRICT"))
     status: Mapped[PostStatus] = mapped_column(_enum(PostStatus), default=PostStatus.DRAFT)
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    # Idea backlog (#86): optional topic/format while status is idea (kept after promote).
+    idea_topic: Mapped[str | None] = mapped_column(String(80))
+    idea_format: Mapped[str | None] = mapped_column(String(64))
     scheduled_at: Mapped[datetime | None] = _ts(nullable=True)
     published_at: Mapped[datetime | None] = _ts(nullable=True)
     linkedin_post_urn: Mapped[str | None] = mapped_column(String(128))

@@ -60,7 +60,7 @@ def test_0020_up_check_down_up(world: World) -> None:  # noqa: F811
     cfg = _config()
     command.upgrade(cfg, "0019")
     command.upgrade(cfg, "0020")
-    # Full-model check lives on head (0021); 0020 alone leaves ai_settings behind the models.
+    # Full-model check lives on head; 0020 alone leaves later tables behind the models.
     assert _has_column()
     command.downgrade(cfg, "0019")
     assert not _has_column()

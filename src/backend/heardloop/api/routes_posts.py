@@ -75,6 +75,7 @@ _HASHTAG = re.compile(r"(?<![\w#])#([^\W_][\w\u0591-\u05C7\u0300-\u036F]*)", re.
 MIN_LEAD = timedelta(seconds=60)
 MAX_AHEAD = timedelta(days=365)
 EDITABLE = {
+    PostStatus.IDEA,
     PostStatus.DRAFT,
     PostStatus.PENDING_APPROVAL,
     PostStatus.APPROVED,
@@ -83,6 +84,7 @@ EDITABLE = {
 }
 # Restore is stricter than edit: a scheduled post must be unscheduled (or edited) first.
 RESTORE_EDITABLE = {
+    PostStatus.IDEA,
     PostStatus.DRAFT,
     PostStatus.PENDING_APPROVAL,
     PostStatus.APPROVED,
@@ -148,6 +150,8 @@ async def _out(db: Db, post: Post) -> PostOut:
         # The activity id is the address LinkedIn itself shows; imports from a link know it.
         linkedin_url=_linkedin_url(post.linkedin_activity_urn or post.linkedin_post_urn),
         external_source=post.external_source,
+        idea_topic=post.idea_topic,
+        idea_format=post.idea_format,
         last_error=post.last_error,
         last_review_comment=review if post.status == PostStatus.DRAFT else None,
         created_at=post.created_at,
@@ -292,6 +296,9 @@ async def create_post(body: PostCreate, access: WriteAccess, request: Request, d
         account_id=body.account_id,
         campaign_id=body.campaign_id,
         audience_id=body.audience_id,
+        status=PostStatus.IDEA if body.as_idea else PostStatus.DRAFT,
+        idea_topic=body.idea_topic if body.as_idea else None,
+        idea_format=body.idea_format if body.as_idea else None,
         created_at=now,
         updated_at=now,
     )
@@ -580,12 +587,24 @@ async def update_post(
         await db.flush()
         post.current_version_id = version.id
         changed = True
+    idea_meta = False
+    if "idea_topic" in body.model_fields_set and body.idea_topic != post.idea_topic:
+        post.idea_topic = body.idea_topic
+        post.updated_at = now
+        idea_meta = True
+    if "idea_format" in body.model_fields_set and body.idea_format != post.idea_format:
+        post.idea_format = body.idea_format
+        post.updated_at = now
+        idea_meta = True
     if changed and imported_live:
         # No approval and no status change: the post is already on LinkedIn. The text is not logged.
         post.updated_at = now
         _record(db, access, request, "post.imported_text_set", post, has_text=bool(new_body.strip()))
     elif changed:
-        if post.status != PostStatus.DRAFT:
+        if post.status == PostStatus.IDEA:
+            # Stay an idea until explicitly promoted.
+            post.updated_at = now
+        elif post.status != PostStatus.DRAFT:
             # Any edit after review/scheduling goes back to draft and needs approval/scheduling again.
             _move(
                 post,
@@ -595,7 +614,7 @@ async def update_post(
             )
             post.scheduled_at = None
         _record(db, access, request, "post.edited", post)
-    if changed or campaign_changed or audience_changed:
+    if changed or campaign_changed or audience_changed or idea_meta:
         await db.commit()
     return await _out(db, post)
 
@@ -608,6 +627,17 @@ async def delete_post(post_id: uuid.UUID, access: WriteAccess, request: Request,
     _record(db, access, request, "post.deleted", post)
     await db.delete(post)
     await db.commit()
+
+
+@router.post("/{post_id}/promote")
+async def promote_idea(post_id: uuid.UUID, access: WriteAccess, request: Request, db: Db) -> PostOut:
+    """Turn an idea into a draft (#86). Ideas cannot be scheduled or published until then."""
+    post = await _locked_post(db, access, post_id)
+    now = utcnow()
+    _move(post, PostStatus.DRAFT, require_approval=await _require_approval(db, access.workspace_id), now=now)
+    _record(db, access, request, "post.promoted", post)
+    await db.commit()
+    return await _out(db, post)
 
 
 @router.post("/{post_id}/submit")
@@ -689,6 +719,8 @@ async def reject(
 
 
 async def _schedule(post: Post, when: datetime, access: WorkspaceAccess, db: Db) -> None:
+    if post.status == PostStatus.IDEA:
+        raise HTTPException(status.HTTP_409_CONFLICT, "idea_not_schedulable")
     account = await _account(db, access.workspace_id, post.account_id)
     if account.status != LinkedInAccountStatus.ACTIVE or not account.access_token_encrypted:
         raise HTTPException(status.HTTP_409_CONFLICT, "account_not_connected")
@@ -879,7 +911,9 @@ async def restore_version(
     if imported_live:
         _record(db, access, request, "post.version_restored", post, from_version_id=str(version_id))
     else:
-        if post.status != PostStatus.DRAFT:
+        if post.status == PostStatus.IDEA:
+            pass  # stay an idea until explicitly promoted
+        elif post.status != PostStatus.DRAFT:
             _move(
                 post,
                 PostStatus.DRAFT,
