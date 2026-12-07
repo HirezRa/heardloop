@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pre-publish check (#80): live warnings in the post editor before submit/schedule/publish —
   hook vs “see more”, hashtag count (3–5), URL in body, mixed-direction lines, foreign scripts,
   and hooks for never-say / story-bank numbers. Warnings only; never blocks.
+- Schedule time picker (#117): clock popover next to the schedule time (24h, 5-minute steps,
+  keyboard arrows, quick picks, audience/workspace time zone). Typing stays possible and wins.
+  Campaign dates stay date-only.
 
 ## [0.17.5] - 2026-12-05
 

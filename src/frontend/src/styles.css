@@ -602,12 +602,55 @@ pre.secret { background: var(--bg); border: 1px solid var(--border); border-radi
 .ok-text { color: var(--ok); }
 
 /* ---- Date fields (dd/mm/yyyy in Hebrew) ---- */
-.date-field, .datetime-field { display: inline-flex; align-items: center; gap: 6px; position: relative; }
+.date-field, .datetime-field { display: inline-flex; align-items: center; gap: 6px; position: relative; flex-wrap: wrap; }
 .date-field input[type="text"] { width: 8.5em; }
-.datetime-field input.time { width: 4.5em; }
-.date-field input, .datetime-field input.time { font: inherit; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
-.date-field .pick { font: inherit; border: 1px solid var(--border); background: var(--panel); color: var(--muted); border-radius: 8px; padding: 6px 8px; cursor: pointer; display: inline-flex; align-items: center; }
-.date-field .pick:hover { color: var(--accent-text); }
+.datetime-field input.time, .time-picker input.time { width: 4.5em; }
+.date-field input, .datetime-field input.time, .time-picker input.time { font: inherit; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.date-field .pick, .time-picker .pick { font: inherit; border: 1px solid var(--border); background: var(--panel); color: var(--muted); border-radius: 8px; padding: 6px 8px; cursor: pointer; display: inline-flex; align-items: center; }
+.date-field .pick:hover, .time-picker .pick:hover { color: var(--accent-text); }
+.time-picker { display: inline-flex; align-items: center; gap: 6px; position: relative; }
+.time-popover {
+  position: absolute;
+  z-index: 40;
+  inset-inline-start: 0;
+  top: calc(100% + 6px);
+  min-width: min(20rem, 90vw);
+  max-width: 22rem;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 12%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.time-popover-label { font-size: var(--fs-xs); font-weight: 600; margin-bottom: 4px; color: var(--muted); }
+.time-hour-grid, .time-min-grid, .time-quick {
+  display: grid;
+  gap: 4px;
+}
+.time-hour-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.time-min-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.time-quick { grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr)); }
+.time-popover button {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+.time-popover button:hover { border-color: var(--accent-text); color: var(--accent-text); }
+.time-popover button.active {
+  background: color-mix(in srgb, var(--accent-text) 16%, var(--panel));
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.time-zone-label { margin: 0; }
 .native-hidden { position: absolute; inset-inline-start: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 input.invalid { border-color: var(--bad) !important; }
 

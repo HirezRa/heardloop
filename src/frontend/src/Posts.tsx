@@ -11,6 +11,7 @@ import {
   listPosts,
   listPostVersions,
   listTemplates,
+  getBestTimes,
   postAction,
   rejectPost,
   restorePostVersion,
@@ -35,6 +36,7 @@ import {
 import { t } from './i18n';
 import { publishErrorReasonLabel, publishErrorText } from './publishErrors';
 import { DateTimeInput } from './DateInputs';
+import { COMMON_TIMES } from './TimePicker';
 import { diffWords } from './diff';
 import EditorToolbar from './EditorToolbar';
 import LinkCardEditor from './LinkCardEditor';
@@ -567,6 +569,7 @@ export default function Posts({
   const [showLinkImport, setShowLinkImport] = useState(false);
   const [placeholdersLeft, setPlaceholdersLeft] = useState<string[]>([]);
   const [when, setWhen] = useState(() => defaultScheduleValue('UTC'));
+  const [scheduleQuickPicks, setScheduleQuickPicks] = useState<string[]>([...COMMON_TIMES]);
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
   const [busy, setBusy] = useState(false);
   // "No posts yet" only after the server answered; before that the list is unknown, not empty.
@@ -653,6 +656,25 @@ export default function Posts({
   useEffect(() => {
     if (selected?.status === 'scheduled' && selected.scheduled_at) setWhen(toLocalInput(selected.scheduled_at, timeZone));
   }, [selected?.id, selected?.scheduled_at, timeZone]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Clock popover quick picks: workspace common times plus best-time hours when metrics exist.
+  const scheduleAudienceId = selected?.effective_audience_id ?? (newAudienceId || null);
+  useEffect(() => {
+    if (!wsId) return;
+    let cancelled = false;
+    getBestTimes(wsId, scheduleAudienceId)
+      .then((data) => {
+        if (cancelled) return;
+        const fromBest = data.slots.map((s) => `${String(s.hour).padStart(2, '0')}:00`);
+        setScheduleQuickPicks([...new Set([...COMMON_TIMES, ...fromBest])].slice(0, 12));
+      })
+      .catch(() => {
+        if (!cancelled) setScheduleQuickPicks([...COMMON_TIMES]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wsId, scheduleAudienceId]);
 
   useEffect(() => {
     if (selected) {
@@ -1347,7 +1369,13 @@ export default function Posts({
             )}
             {selected && !dirty && canSchedule && (
               <>
-                <DateTimeInput value={when} onChange={setWhen} label={t.posts.scheduleAt} />
+                <DateTimeInput
+                  value={when}
+                  onChange={setWhen}
+                  label={t.posts.scheduleAt}
+                  zoneLabel={effectiveAudience?.time_zone ?? timeZone}
+                  quickPicks={scheduleQuickPicks}
+                />
                 {audienceTimeNote}
                 <BestTimes workspaceId={wsId} timeZone={timeZone} audienceId={effectiveAudience?.id} audienceCode={effectiveAudience?.code} onPick={setWhen} disabled={busy} />
                 <button
@@ -1376,7 +1404,13 @@ export default function Posts({
             )}
             {selected && !dirty && status === 'scheduled' && (
               <>
-                <DateTimeInput value={when} onChange={setWhen} label={t.posts.scheduleAt} />
+                <DateTimeInput
+                  value={when}
+                  onChange={setWhen}
+                  label={t.posts.scheduleAt}
+                  zoneLabel={effectiveAudience?.time_zone ?? timeZone}
+                  quickPicks={scheduleQuickPicks}
+                />
                 {audienceTimeNote}
                 <BestTimes workspaceId={wsId} timeZone={timeZone} audienceId={effectiveAudience?.id} audienceCode={effectiveAudience?.code} onPick={setWhen} disabled={busy} />
                 <button
