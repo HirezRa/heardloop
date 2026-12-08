@@ -43,6 +43,15 @@ updates:
       docker:
         applies-to: version-updates
         update-types: ["minor", "patch"]
+    # Major PostgreSQL needs a planned data migration (#189). Python minor/major is a
+    # runtime change (#190). Patch and digest updates still arrive.
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "python"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
 
   # Images named directly in the compose files (postgres for db).
   - package-ecosystem: docker-compose
@@ -54,6 +63,9 @@ updates:
       docker-compose:
         applies-to: version-updates
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
