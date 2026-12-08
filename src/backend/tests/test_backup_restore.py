@@ -80,7 +80,7 @@ def make_bundle(
     db: bytes = b"PGDMP-fake-dump" * 100,
     media: dict[str, bytes] | None = None,
     key: str = KEY,
-    revision: str = "0022",
+    revision: str = "0023",
     version: str | None = None,
     order: tuple[str, ...] = ("manifest", "db", "media", "key"),
     manifest_overrides: dict[str, Any] | None = None,

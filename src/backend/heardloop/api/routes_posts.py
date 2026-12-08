@@ -31,6 +31,7 @@ from heardloop.api.schemas import (
     PostOut,
     PostUpdate,
     PostVersionOut,
+    PromoteIdeaRequest,
     RejectRequest,
     RepurposeOut,
     RepurposeRequest,
@@ -113,7 +114,7 @@ async def _out(db: Db, post: Post) -> PostOut:
             select(MediaAsset.id, MediaAsset.mime_type).where(MediaAsset.id.in_(list(version.media_ids)))
         )
         mimes = dict(rows.all())
-    account = await db.get(LinkedInAccount, post.account_id)
+    account = await db.get(LinkedInAccount, post.account_id) if post.account_id else None
     effective_audience = post.audience_id
     if effective_audience is None and post.campaign_id is not None:
         effective_audience = (
@@ -287,7 +288,11 @@ async def list_posts(
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_post(body: PostCreate, access: WriteAccess, request: Request, db: Db) -> PostOut:
-    await _account(db, access.workspace_id, body.account_id)
+    # Ideas may omit account until promote; drafts always need one (schema enforces).
+    if body.account_id is not None:
+        await _account(db, access.workspace_id, body.account_id)
+    elif not body.as_idea:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "account_id is required")
     if body.campaign_id is not None:
         await _campaign(db, access.workspace_id, body.campaign_id)
     if body.audience_id is not None:
@@ -296,8 +301,8 @@ async def create_post(body: PostCreate, access: WriteAccess, request: Request, d
     post = Post(
         workspace_id=access.workspace_id,
         account_id=body.account_id,
-        campaign_id=body.campaign_id,
-        audience_id=body.audience_id,
+        campaign_id=body.campaign_id if not body.as_idea else None,
+        audience_id=body.audience_id if not body.as_idea else None,
         status=PostStatus.IDEA if body.as_idea else PostStatus.DRAFT,
         idea_topic=body.idea_topic if body.as_idea else None,
         idea_format=body.idea_format if body.as_idea else None,
@@ -306,14 +311,16 @@ async def create_post(body: PostCreate, access: WriteAccess, request: Request, d
     )
     db.add(post)
     await db.flush()
-    media_ids = await _check_media(db, access.workspace_id, body.media_ids, body.link)
+    # Ideas are text notes only; media/link wait until after promote.
+    link = None if body.as_idea else body.link
+    media_ids = [] if body.as_idea else await _check_media(db, access.workspace_id, body.media_ids, body.link)
     version = PostVersion(
         post_id=post.id,
         body=body.body,
         media_ids=media_ids,
-        link_url=body.link.url if body.link else None,
-        link_title=body.link.title if body.link else None,
-        link_description=body.link.description if body.link else None,
+        link_url=link.url if link else None,
+        link_title=link.title if link else None,
+        link_description=link.description if link else None,
         author_id=access.principal.user.id,
         created_at=now,
     )
@@ -632,9 +639,23 @@ async def delete_post(post_id: uuid.UUID, access: WriteAccess, request: Request,
 
 
 @router.post("/{post_id}/promote")
-async def promote_idea(post_id: uuid.UUID, access: WriteAccess, request: Request, db: Db) -> PostOut:
+async def promote_idea(
+    post_id: uuid.UUID,
+    access: WriteAccess,
+    request: Request,
+    db: Db,
+    body: PromoteIdeaRequest | None = None,
+) -> PostOut:
     """Turn an idea into a draft (#86). Ideas cannot be scheduled or published until then."""
     post = await _locked_post(db, access, post_id)
+    if post.status != PostStatus.IDEA:
+        raise HTTPException(status.HTTP_409_CONFLICT, "invalid_transition")
+    payload = body if body is not None else PromoteIdeaRequest()
+    account_id = payload.account_id or post.account_id
+    if account_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "account_required")
+    await _account(db, access.workspace_id, account_id)
+    post.account_id = account_id
     now = utcnow()
     _move(post, PostStatus.DRAFT, require_approval=await _require_approval(db, access.workspace_id), now=now)
     _record(db, access, request, "post.promoted", post)

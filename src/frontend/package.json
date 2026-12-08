@@ -1,7 +1,7 @@
 {
   "name": "heardloop-web",
   "private": true,
-  "version": "0.18.0",
+  "version": "0.18.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -18,7 +18,8 @@
     "test:ai-model-list-cache": "node --experimental-strip-types ./src/aiModelListCache.test.mjs",
     "test:settings-tabs": "node --experimental-strip-types ./src/settingsTabs.test.mjs",
     "test:pre-publish": "node --experimental-strip-types ./src/prePublish.test.mjs",
-    "test:time-picker": "node --experimental-strip-types ./src/timePicker.test.mjs"
+    "test:time-picker": "node --experimental-strip-types ./src/timePicker.test.mjs",
+    "test:ideas": "node --experimental-strip-types ./src/ideas.test.mjs"
   },
   "dependencies": {
     "qrcode": "1.5.4",

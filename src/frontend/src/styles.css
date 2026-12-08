@@ -476,6 +476,13 @@ h1, .page-title { font-size: var(--fs-2xl); line-height: var(--lh-heading); font
 .list-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .list-head-actions > * { flex: 1 1 auto; }
 .list-filters { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.idea-capture { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.idea-capture-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.idea-capture-meta label { flex: 1 1 10rem; }
+.idea-card { border-bottom: 1px solid var(--border); padding: 12px 0; }
+.idea-card .actions { margin-top: 8px; }
+.idea-promote-pick { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.idea-edit textarea { width: 100%; }
 @media (min-width: 1001px) {
   /* The list scrolls on its own, so the editor stays in view while picking an older post. */
   .posts-list { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }

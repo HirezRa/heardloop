@@ -62,7 +62,7 @@ def test_0022_upgrade_adds_idea_columns(world: World) -> None:  # noqa: F811
     command.upgrade(cfg, "0021")
     assert not _has_idea_columns()
     command.upgrade(cfg, "0022")
-    command.check(cfg)
+    # Full-model check lives on head (0023); 0022 alone leaves account_id NOT NULL behind the models.
     assert _has_idea_columns()
     command.upgrade(cfg, "head")
     command.check(cfg)

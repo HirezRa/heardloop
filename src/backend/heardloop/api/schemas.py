@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from heardloop.ai_assist import AssistAction, AssistTone
 from heardloop.models import CampaignStatus, WorkspaceRole
@@ -438,7 +438,8 @@ class LinkCard(Strict):
 
 
 class PostCreate(Strict):
-    account_id: uuid.UUID
+    # Required for drafts; optional for ideas until promote (prompt 56).
+    account_id: uuid.UUID | None = None
     body: str = Field(max_length=POST_MAX_CHARS)
     campaign_id: uuid.UUID | None = None
     audience_id: uuid.UUID | None = None  # the market this post targets; empty = the campaign's, else none
@@ -460,6 +461,18 @@ class PostCreate(Strict):
             return None
         cleaned = v.strip()
         return cleaned or None
+
+    @model_validator(mode="after")
+    def _account_when_not_idea(self) -> "PostCreate":
+        if not self.as_idea and self.account_id is None:
+            raise ValueError("account_id is required")
+        return self
+
+
+class PromoteIdeaRequest(Strict):
+    """Optional account when the idea has none yet (prompt 56)."""
+
+    account_id: uuid.UUID | None = None
 
 
 class PostUpdate(Strict):
@@ -579,7 +592,7 @@ class LinkPreviewOut(BaseModel):
 class PostOut(BaseModel):
     id: uuid.UUID
     status: str
-    account_id: uuid.UUID
+    account_id: uuid.UUID | None
     account_name: str
     account_needs_reconnect_reason: str | None = None
     campaign_id: uuid.UUID | None

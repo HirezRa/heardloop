@@ -561,7 +561,7 @@ export interface LinkPreview {
 export interface Post {
   id: string;
   status: PostStatus;
-  account_id: string;
+  account_id: string | null;
   account_name: string;
   account_needs_reconnect_reason: string | null;
   campaign_id: string | null;
@@ -601,9 +601,9 @@ export const getPost = (id: string, postId: string) => request<Post>('GET', post
 export const createPost = (
   id: string,
   body: {
-    account_id: string;
+    account_id?: string | null;
     body: string;
-    media_ids: string[];
+    media_ids?: string[];
     campaign_id?: string | null;
     audience_id?: string | null;
     link?: LinkCard | null;
@@ -733,8 +733,12 @@ export const postAction = (
   action: 'submit' | 'approve' | 'publish-now' | 'unschedule',
 ) => request<Post>('POST', `${post(id, postId)}/${action}`);
 /** Turn an idea into a draft (#86). Ideas cannot be scheduled or published until then. */
-export const promoteIdea = (id: string, postId: string) =>
-  request<Post>('POST', `${post(id, postId)}/promote`);
+export const promoteIdea = (id: string, postId: string, accountId?: string | null) =>
+  request<Post>(
+    'POST',
+    `${post(id, postId)}/promote`,
+    accountId ? { account_id: accountId } : {},
+  );
 /** New draft from a published post (#87). `copy` works without AI. */
 export const repurposePost = (id: string, postId: string, mode: RepurposeMode = 'copy') =>
   request<{ post: Post; warnings: string[]; foreign_words: string[] }>(
