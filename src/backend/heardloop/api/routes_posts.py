@@ -313,11 +313,7 @@ async def create_post(body: PostCreate, access: WriteAccess, request: Request, d
     await db.flush()
     # Ideas are text notes only; media/link wait until after promote.
     link = None if body.as_idea else body.link
-    media_ids = (
-        []
-        if body.as_idea
-        else await _check_media(db, access.workspace_id, body.media_ids, body.link)
-    )
+    media_ids = [] if body.as_idea else await _check_media(db, access.workspace_id, body.media_ids, body.link)
     version = PostVersion(
         post_id=post.id,
         body=body.body,
