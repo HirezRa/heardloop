@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-08
+
+Ideas tab layout: capture form, quieter filters, clearer cards.
+
+### Changed
+
+- Ideas capture: labels above fields, full-width text, topic/format/add on one row; empty add focuses
+  the field and shows an inline error. Filters appear only with more than five ideas; topic/format
+  selects only when those tags exist.
+- Idea cards: text first, muted meta chips and date, no status badge; promote is an outline action,
+  delete a quiet danger button with confirm. "New idea" is hidden while already on the Ideas tab.
+
 ## [0.18.1] - 2026-12-08
 
 Idea backlog UX: ideas save reliably and live on their own tab.

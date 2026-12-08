@@ -103,3 +103,26 @@ export function filterIdeas(
     );
   });
 }
+
+/** Filter chrome only when the list is long enough that search helps. */
+export const IDEA_FILTER_MIN = 6;
+
+export function showIdeaFilterRow(ideaCount: number): boolean {
+  return ideaCount >= IDEA_FILTER_MIN;
+}
+
+export function ideaFiltersActive(search: string, topic: string, format: string): boolean {
+  return !!(search.trim() || topic || format);
+}
+
+/** Accessible name: "Promote to draft: first forty chars…" */
+export function ideaActionAria(actionLabel: string, body: string, max = 40): string {
+  const text = body.trim().replace(/\s+/g, ' ');
+  const snippet = text.length <= max ? text : `${text.slice(0, max).trimEnd()}…`;
+  return snippet ? `${actionLabel}: ${snippet}` : actionLabel;
+}
+
+/** Empty capture: keep the button enabled; caller focuses the field and shows this. */
+export function ideaCaptureError(body: string, requiredMessage: string): string | null {
+  return body.trim() ? null : requiredMessage;
+}

@@ -10,13 +10,18 @@ import {
 } from './api';
 import { askConfirm } from './dialogs';
 import { formatDateTime } from './dates';
+import Icon from './Icon';
 import { t } from './i18n';
 import {
   createIdeaPayload,
   filterIdeas,
+  ideaActionAria,
+  ideaCaptureError,
+  ideaFiltersActive,
   ideaItems,
   ideaSuggestions,
   isIdeaDirty,
+  showIdeaFilterRow,
 } from './ideas';
 import { displaySnippet } from './postText';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
@@ -29,6 +34,47 @@ function errorText(err: unknown): string {
     if (err.status === 422) return t.errors.invalid;
   }
   return t.errors.generic;
+}
+
+function IdeaBody({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const bodyId = useId();
+  const textRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    setOpen(false);
+  }, [text]);
+
+  useEffect(() => {
+    const el = textRef.current;
+    if (!el || open) return;
+    setOverflows(el.scrollHeight > el.clientHeight + 1);
+  }, [text, open]);
+
+  return (
+    <div className="idea-body">
+      <p
+        id={bodyId}
+        ref={textRef}
+        className={open ? 'idea-text' : 'idea-text idea-text-clamp'}
+        dir="auto"
+      >
+        {text}
+      </p>
+      {!open && overflows && (
+        <button
+          type="button"
+          className="link small idea-see-more"
+          aria-expanded={false}
+          aria-controls={bodyId}
+          onClick={() => setOpen(true)}
+        >
+          {t.posts.seeMore}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export default function IdeasTab({
@@ -71,8 +117,15 @@ export default function IdeasTab({
   const [showAll, setShowAll] = useState(false);
 
   const captureRef = useRef<HTMLTextAreaElement>(null);
+  const captureId = useId();
+  const topicId = useId();
+  const formatId = useId();
+  const captureErrId = useId();
   const topicListId = useId();
   const formatListId = useId();
+  const editBodyId = useId();
+  const editTopicId = useId();
+  const editFormatId = useId();
 
   useEffect(() => {
     if (focusCapture) {
@@ -80,22 +133,34 @@ export default function IdeasTab({
     }
   }, [focusCapture]);
 
+  useEffect(() => {
+    if (ideas.length === 0 && canWrite) {
+      requestAnimationFrame(() => captureRef.current?.focus());
+    }
+  }, [ideas.length, canWrite]);
+
   const shown = useMemo(
     () => filterIdeas(ideas, search, topicFilter, formatFilter),
     [ideas, search, topicFilter, formatFilter],
   );
   const visible = showAll ? shown : shown.slice(0, SHOW_FIRST);
+  const filtersOn = ideaFiltersActive(search, topicFilter, formatFilter);
+  const showFilters = showIdeaFilterRow(ideas.length);
+  const showTopicSelect = suggestions.topics.length > 0;
+  const showFormatSelect = suggestions.formats.length > 0;
+  const captureError = msg.error === t.posts.ideaBodyRequired ? msg.error : null;
 
   async function addIdea() {
-    const text = body.trim();
-    if (!text) {
-      setMsg({ error: t.posts.ideaBodyRequired });
+    const missing = ideaCaptureError(body, t.posts.ideaBodyRequired);
+    if (missing) {
+      setMsg({ error: missing });
+      captureRef.current?.focus();
       return;
     }
     setBusy(true);
     setMsg({});
     try {
-      await createPost(workspaceId, createIdeaPayload({ body: text, idea_topic: topic, idea_format: format }));
+      await createPost(workspaceId, createIdeaPayload({ body: body.trim(), idea_topic: topic, idea_format: format }));
       setBody('');
       setTopic('');
       setFormat('');
@@ -118,8 +183,9 @@ export default function IdeasTab({
   }
 
   async function saveEdit(p: Post) {
-    if (!editBody.trim()) {
-      setMsg({ error: t.posts.ideaBodyRequired });
+    const missing = ideaCaptureError(editBody, t.posts.ideaBodyRequired);
+    if (missing) {
+      setMsg({ error: missing });
       return;
     }
     if (
@@ -192,21 +258,34 @@ export default function IdeasTab({
     setPromoteAccount(active[0]?.id ?? '');
   }
 
+  function resetFilters() {
+    setSearch('');
+    setTopicFilter('');
+    setFormatFilter('');
+  }
+
   return (
     <section className="card ideas-tab" role="tabpanel" id="posts-panel-ideas" aria-labelledby="posts-tab-ideas">
       <h2 className="visually-hidden">{t.posts.ideasTab}</h2>
       {canWrite && (
         <div className="idea-capture">
-          <label>
+          <label htmlFor={captureId}>
             {t.posts.ideaCaptureLabel}
             <textarea
+              id={captureId}
               ref={captureRef}
-              rows={3}
+              className="idea-capture-body"
+              rows={2}
               maxLength={3000}
               value={body}
               disabled={busy}
               placeholder={t.posts.ideaCapturePlaceholder}
-              onChange={(e) => setBody(e.target.value)}
+              aria-invalid={!!captureError}
+              aria-describedby={captureError ? captureErrId : undefined}
+              onChange={(e) => {
+                setBody(e.target.value);
+                if (msg.error === t.posts.ideaBodyRequired) setMsg({});
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault();
@@ -216,9 +295,10 @@ export default function IdeasTab({
             />
           </label>
           <div className="idea-capture-meta">
-            <label>
+            <label htmlFor={topicId}>
               {t.posts.ideaTopic}
               <input
+                id={topicId}
                 type="text"
                 list={topicListId}
                 maxLength={80}
@@ -233,9 +313,10 @@ export default function IdeasTab({
                 ))}
               </datalist>
             </label>
-            <label>
+            <label htmlFor={formatId}>
               {t.posts.ideaFormat}
               <input
+                id={formatId}
                 type="text"
                 list={formatListId}
                 maxLength={64}
@@ -250,15 +331,21 @@ export default function IdeasTab({
                 ))}
               </datalist>
             </label>
-            <button type="button" className="primary" disabled={busy || !body.trim()} onClick={() => void addIdea()}>
+            <button type="button" className="primary idea-add-btn" disabled={busy} onClick={() => void addIdea()}>
+              <Icon name="plus" size={16} />
               {t.posts.ideaAdd}
             </button>
           </div>
+          {captureError && (
+            <p id={captureErrId} className="error" role="alert">
+              {captureError}
+            </p>
+          )}
           <p className="muted small">{t.posts.ideaCaptureHint}</p>
         </div>
       )}
 
-      {msg.error && (
+      {msg.error && msg.error !== t.posts.ideaBodyRequired && (
         <p className="error" role="alert">
           {msg.error}
         </p>
@@ -269,8 +356,8 @@ export default function IdeasTab({
         </p>
       )}
 
-      {ideas.length > 0 && (
-        <div className="list-filters">
+      {showFilters && (
+        <div className="list-filters idea-filters">
           <input
             className="templates-search"
             type="search"
@@ -279,30 +366,39 @@ export default function IdeasTab({
             placeholder={t.posts.ideaSearch}
             aria-label={t.posts.ideaSearch}
           />
-          <select
-            value={topicFilter}
-            onChange={(e) => setTopicFilter(e.target.value)}
-            aria-label={t.posts.ideaTopic}
-          >
-            <option value="">{t.posts.ideaAllTopics}</option>
-            {suggestions.topics.map((x) => (
-              <option key={x} value={x}>
-                {x}
-              </option>
-            ))}
-          </select>
-          <select
-            value={formatFilter}
-            onChange={(e) => setFormatFilter(e.target.value)}
-            aria-label={t.posts.ideaFormat}
-          >
-            <option value="">{t.posts.ideaAllFormats}</option>
-            {suggestions.formats.map((x) => (
-              <option key={x} value={x}>
-                {x}
-              </option>
-            ))}
-          </select>
+          {showTopicSelect && (
+            <select
+              value={topicFilter}
+              onChange={(e) => setTopicFilter(e.target.value)}
+              aria-label={t.posts.ideaTopic}
+            >
+              <option value="">{t.posts.ideaAllTopics}</option>
+              {suggestions.topics.map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
+            </select>
+          )}
+          {showFormatSelect && (
+            <select
+              value={formatFilter}
+              onChange={(e) => setFormatFilter(e.target.value)}
+              aria-label={t.posts.ideaFormat}
+            >
+              <option value="">{t.posts.ideaAllFormats}</option>
+              {suggestions.formats.map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
+            </select>
+          )}
+          {filtersOn && (
+            <button type="button" className="link small idea-filters-reset" onClick={resetFilters}>
+              {t.posts.ideaResetFilters}
+            </button>
+          )}
         </div>
       )}
 
@@ -317,108 +413,132 @@ export default function IdeasTab({
         </p>
       )}
 
-      <ul className="post-items idea-items" id="ideas-list">
-        {visible.map((p) => (
-          <li key={p.id} className="idea-card">
-            {editingId === p.id ? (
-              <div className="idea-edit">
-                <textarea
-                  rows={4}
-                  maxLength={3000}
-                  value={editBody}
-                  disabled={busy}
-                  onChange={(e) => setEditBody(e.target.value)}
-                />
-                <div className="idea-capture-meta">
-                  <label>
-                    {t.posts.ideaTopic}
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={editTopic}
+      <ul className="idea-items" id="ideas-list">
+        {visible.map((p) => {
+          const snippet = displaySnippet(p.body, false).text;
+          return (
+            <li key={p.id} className="idea-card">
+              {editingId === p.id ? (
+                <div className="idea-edit">
+                  <label htmlFor={`${editBodyId}-${p.id}`}>
+                    {t.posts.ideaCaptureLabel}
+                    <textarea
+                      id={`${editBodyId}-${p.id}`}
+                      rows={4}
+                      maxLength={3000}
+                      value={editBody}
                       disabled={busy}
-                      onChange={(e) => setEditTopic(e.target.value)}
+                      onChange={(e) => setEditBody(e.target.value)}
                     />
                   </label>
-                  <label>
-                    {t.posts.ideaFormat}
-                    <input
-                      type="text"
-                      maxLength={64}
-                      value={editFormat}
-                      disabled={busy}
-                      onChange={(e) => setEditFormat(e.target.value)}
-                    />
-                  </label>
-                </div>
-                <div className="actions">
-                  <button type="button" className="primary" disabled={busy} onClick={() => void saveEdit(p)}>
-                    {t.posts.save}
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => setEditingId(null)}>
-                    {t.posts.close}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="post-tags">
-                  <span className="status status-idea">{t.posts.statuses.idea}</span>
-                  {p.idea_topic && <span className="badge">{p.idea_topic}</span>}
-                  {p.idea_format && <span className="badge">{p.idea_format}</span>}
-                  <span className="muted small">{formatDateTime(new Date(p.created_at), timeZone)}</span>
-                </div>
-                <p className="post-snippet" dir="auto">
-                  {displaySnippet(p.body, false).text}
-                </p>
-                {canWrite && (
+                  <div className="idea-capture-meta">
+                    <label htmlFor={`${editTopicId}-${p.id}`}>
+                      {t.posts.ideaTopic}
+                      <input
+                        id={`${editTopicId}-${p.id}`}
+                        type="text"
+                        maxLength={80}
+                        value={editTopic}
+                        disabled={busy}
+                        onChange={(e) => setEditTopic(e.target.value)}
+                      />
+                    </label>
+                    <label htmlFor={`${editFormatId}-${p.id}`}>
+                      {t.posts.ideaFormat}
+                      <input
+                        id={`${editFormatId}-${p.id}`}
+                        type="text"
+                        maxLength={64}
+                        value={editFormat}
+                        disabled={busy}
+                        onChange={(e) => setEditFormat(e.target.value)}
+                      />
+                    </label>
+                  </div>
                   <div className="actions">
-                    <button type="button" className="primary" disabled={busy} onClick={() => requestPromote(p)}>
-                      {t.posts.promote}
+                    <button type="button" className="primary" disabled={busy} onClick={() => void saveEdit(p)}>
+                      {t.posts.save}
                     </button>
-                    <button type="button" disabled={busy} onClick={() => startEdit(p)}>
-                      {t.posts.ideaEdit}
-                    </button>
-                    <button type="button" className="link danger" disabled={busy} onClick={() => void remove(p)}>
-                      {t.posts.delete}
+                    <button type="button" disabled={busy} onClick={() => setEditingId(null)}>
+                      {t.posts.close}
                     </button>
                   </div>
-                )}
-                {promoteId === p.id && (
-                  <div className="idea-promote-pick">
-                    <label>
-                      {t.posts.account}
-                      <select
-                        value={promoteAccount}
-                        disabled={busy}
-                        onChange={(e) => setPromoteAccount(e.target.value)}
-                      >
-                        {active.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.display_name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <div className="actions">
+                </div>
+              ) : (
+                <>
+                  <IdeaBody text={snippet} />
+                  <div className="idea-meta muted small">
+                    {p.idea_topic && <span className="badge">{p.idea_topic}</span>}
+                    {p.idea_format && <span className="badge">{p.idea_format}</span>}
+                    <time dateTime={p.created_at}>{formatDateTime(new Date(p.created_at), timeZone)}</time>
+                  </div>
+                  {canWrite && (
+                    <div className="actions idea-card-actions">
                       <button
                         type="button"
-                        className="primary"
-                        disabled={busy || !promoteAccount}
-                        onClick={() => void doPromote(p, promoteAccount)}
+                        disabled={busy}
+                        aria-label={ideaActionAria(t.posts.promote, p.body)}
+                        onClick={() => requestPromote(p)}
                       >
+                        <Icon name="arrow" size={16} />
                         {t.posts.promote}
                       </button>
-                      <button type="button" disabled={busy} onClick={() => setPromoteId(null)}>
-                        {t.posts.close}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={ideaActionAria(t.posts.ideaEdit, p.body)}
+                        onClick={() => startEdit(p)}
+                      >
+                        {t.posts.ideaEdit}
+                      </button>
+                      <button
+                        type="button"
+                        className="danger-btn"
+                        disabled={busy}
+                        aria-label={ideaActionAria(t.posts.delete, p.body)}
+                        onClick={() => void remove(p)}
+                      >
+                        {t.posts.delete}
                       </button>
                     </div>
-                  </div>
-                )}
-              </>
-            )}
-          </li>
-        ))}
+                  )}
+                  {promoteId === p.id && (
+                    <div className="idea-promote-pick">
+                      <label htmlFor={`promote-account-${p.id}`}>
+                        {t.posts.account}
+                        <select
+                          id={`promote-account-${p.id}`}
+                          value={promoteAccount}
+                          disabled={busy}
+                          onChange={(e) => setPromoteAccount(e.target.value)}
+                        >
+                          {active.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.display_name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="actions">
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={busy || !promoteAccount}
+                          onClick={() => void doPromote(p, promoteAccount)}
+                        >
+                          {t.posts.promote}
+                        </button>
+                        <button type="button" disabled={busy} onClick={() => setPromoteId(null)}>
+                          {t.posts.close}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
       <ShowMore
         total={shown.length}
