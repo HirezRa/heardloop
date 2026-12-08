@@ -129,10 +129,9 @@ write for, the stories and numbers that are true, the words I never use. The nex
 local and under the owner's control.
 
 ### 4.1 Voice and context profile (#81)
-Per workspace (optionally per account): voice (tone, rhythm, habits), audience, story bank (true stories and
-numbers), topics, "never say" words, and private notes the assistant must not use. Edited in Settings, stored in
-PostgreSQL, sent only to the configured AI server together with the request. Every assistant action reads it.
-Effort: medium. Depends on nothing.
+Done (Wave 4): per workspace — voice, audience, story bank, topics, never-say words, private notes. Edited in
+Settings; private notes never sent to the AI; the rest only with assist requests. Never-say feeds pre-publish.
+Export/import (#82) and the wizard (#84) build on this.
 
 ### 4.2 Export and import as a folder (#82)
 Export the profile as plain Markdown files (`voice.md`, `audience.md`, `story-bank.md`, `rules.md` and a short

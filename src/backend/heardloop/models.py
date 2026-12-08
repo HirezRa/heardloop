@@ -424,6 +424,25 @@ class AiSettingsRow(Base):
     updated_at: Mapped[datetime] = _ts()
 
 
+class WorkspaceVoiceProfile(Base):
+    """Per-workspace writing context (#81). Private notes must never go to the AI."""
+
+    __tablename__ = "workspace_voice_profiles"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    voice: Mapped[str] = mapped_column(Text, default="", server_default="")
+    audience: Mapped[str] = mapped_column(Text, default="", server_default="")
+    story_bank: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
+    topics: Mapped[list[str]] = mapped_column(ARRAY(String(80)), default=list, server_default="{}")
+    never_say: Mapped[list[str]] = mapped_column(ARRAY(String(64)), default=list, server_default="{}")
+    private_notes: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # When false, Reports "what worked" is not passed to the assistant (#90).
+    share_what_worked: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    updated_at: Mapped[datetime] = _ts()
+
+
+
 class Notification(Base):
     """One message for one user. In-app always; e-mail is delivered by the worker (outbox)."""
 

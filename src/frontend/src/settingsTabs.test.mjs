@@ -16,6 +16,7 @@ assert.deepEqual(ownerTabs, [
   'security',
   'workspace',
   'members',
+  'voiceProfile',
   'ai',
   'webhook',
   'backup',
@@ -24,7 +25,15 @@ assert.deepEqual(ownerTabs, [
 ]);
 
 const memberTabs = visibleSettingsTabs(false);
-assert.deepEqual(memberTabs, ['appearance', 'security', 'workspace', 'members', 'about']);
+assert.deepEqual(memberTabs, [
+  'appearance',
+  'security',
+  'workspace',
+  'members',
+  'voiceProfile',
+  'about',
+]);
+assert.equal(resolveSettingsTab('voiceProfile', false), 'voiceProfile');
 
 const ownerNav = settingsNavItems(true);
 assert.equal(ownerNav[0].type, 'group');

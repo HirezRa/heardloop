@@ -1209,3 +1209,89 @@ class SettingsImportPreviewOut(BaseModel):
 class SettingsImportOut(BaseModel):
     applied: SettingsImportApply
     webhook_secret: str | None = None  # shown once when a webhook was newly configured
+
+
+class VoiceProfileOut(BaseModel):
+    voice: str
+    audience: str
+    story_bank: list[str]
+    topics: list[str]
+    never_say: list[str]
+    private_notes: str
+    share_what_worked: bool
+    is_empty: bool
+    can_edit: bool
+    # True when the installation AI provider is a cloud one (profile text would leave the machine).
+    ai_is_cloud: bool = False
+    updated_at: str | None = None
+
+
+class VoiceProfileUpdate(Strict):
+    voice: str = Field(default="", max_length=10_000)
+    audience: str = Field(default="", max_length=10_000)
+    story_bank: list[str] = Field(default_factory=list, max_length=50)
+    topics: list[str] = Field(default_factory=list, max_length=40)
+    never_say: list[str] = Field(default_factory=list, max_length=100)
+    private_notes: str = Field(default="", max_length=10_000)
+    share_what_worked: bool = True
+
+    @field_validator("voice", "audience", "private_notes")
+    @classmethod
+    def _profile_text(cls, v: str) -> str:
+        return _reject_controls(v, allow_newline=True)
+
+    @field_validator("story_bank")
+    @classmethod
+    def _stories(cls, items: list[str]) -> list[str]:
+        out: list[str] = []
+        for raw in items:
+            s = _reject_controls(raw, allow_newline=True).strip()
+            if not s:
+                continue
+            if len(s) > 2_000:
+                raise ValueError("story bank item too long")
+            out.append(s)
+            if len(out) > 50:
+                raise ValueError("too many story bank items")
+        return out
+
+    @field_validator("topics")
+    @classmethod
+    def _topics(cls, items: list[str]) -> list[str]:
+        out: list[str] = []
+        seen: set[str] = set()
+        for raw in items:
+            s = _reject_controls(raw).strip()
+            if not s:
+                continue
+            if len(s) > 80:
+                raise ValueError("topic too long")
+            key = s.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(s)
+            if len(out) > 40:
+                raise ValueError("too many topics")
+        return out
+
+    @field_validator("never_say")
+    @classmethod
+    def _never(cls, items: list[str]) -> list[str]:
+        out: list[str] = []
+        seen: set[str] = set()
+        for raw in items:
+            s = _reject_controls(raw).strip()
+            if not s:
+                continue
+            if len(s) > 64:
+                raise ValueError("never-say word too long")
+            key = s.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(s)
+            if len(out) > 100:
+                raise ValueError("too many never-say words")
+        return out
+

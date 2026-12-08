@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from heardloop import audit
 from heardloop.ai_assist import AssistAction, AssistError, assist
+from heardloop.voice_profile import format_ai_context, load_profile, view_from_row
 from heardloop.ai_runtime import resolve_endpoint
 from heardloop.api.deps import Db, WorkspaceAccess, client_ip, require_client_header, require_permission
 from heardloop.api.post_approval import version_approved
@@ -401,9 +402,17 @@ async def ai_assist(body: AssistRequest, access: WriteAccess, request: Request, 
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "ai_not_configured")
     if not _assist_allowed(access.principal.user.id, utcnow()):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
+    profile_ctx = format_ai_context(view_from_row(await load_profile(db, access.workspace_id)))
     try:
         async with _ASSIST_SLOTS:
-            result = await assist(request.app.state.http, endpoint, body.action, body.text, body.tone)
+            result = await assist(
+                request.app.state.http,
+                endpoint,
+                body.action,
+                body.text,
+                body.tone,
+                profile_context=profile_ctx,
+            )
     except AssistError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"ai_failed:{exc.code}") from None
     return AssistOut(
@@ -693,9 +702,17 @@ async def repurpose_post(
         if not _assist_allowed(access.principal.user.id, utcnow()):
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
         action = _REPURPOSE_ACTIONS[body.mode]
+        profile_ctx = format_ai_context(view_from_row(await load_profile(db, access.workspace_id)))
         try:
             async with _ASSIST_SLOTS:
-                result = await assist(request.app.state.http, endpoint, action, text, None)
+                result = await assist(
+                    request.app.state.http,
+                    endpoint,
+                    action,
+                    text,
+                    None,
+                    profile_context=profile_ctx,
+                )
         except AssistError as exc:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"ai_failed:{exc.code}") from None
         if not result.text or not result.text.strip():

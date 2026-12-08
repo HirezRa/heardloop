@@ -5,6 +5,7 @@ export type SettingsTab =
   | 'security'
   | 'workspace'
   | 'members'
+  | 'voiceProfile'
   | 'ai'
   | 'webhook'
   | 'backup'
@@ -18,6 +19,7 @@ export const SETTINGS_TAB_ORDER: readonly SettingsTab[] = [
   'security',
   'workspace',
   'members',
+  'voiceProfile',
   'ai',
   'webhook',
   'backup',
@@ -34,7 +36,7 @@ export const SETTINGS_OWNER_ONLY: ReadonlySet<SettingsTab> = new Set([
 
 export const SETTINGS_TAB_GROUPS: readonly { id: SettingsTabGroup; tabs: readonly SettingsTab[] }[] = [
   { id: 'personal', tabs: ['appearance', 'security'] },
-  { id: 'workspaceGroup', tabs: ['workspace', 'members'] },
+  { id: 'workspaceGroup', tabs: ['workspace', 'members', 'voiceProfile'] },
   { id: 'connections', tabs: ['ai', 'webhook'] },
   { id: 'system', tabs: ['backup', 'audit', 'about'] },
 ];
