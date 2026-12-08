@@ -1065,9 +1065,11 @@ export default function Posts({
               <Icon name="plus" size={16} />
               {t.posts.new}
             </button>
-            <button type="button" onClick={() => void openIdeasTab(true)}>
-              {t.posts.newIdea}
-            </button>
+            {view !== 'ideas' && (
+              <button type="button" onClick={() => void openIdeasTab(true)}>
+                {t.posts.newIdea}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

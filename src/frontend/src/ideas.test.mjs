@@ -1,16 +1,22 @@
 /**
- * Idea backlog helpers (prompt 56).
+ * Idea backlog helpers (prompts 56–57).
  * Run: node --experimental-strip-types ./src/ideas.test.mjs
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   createIdeaPayload,
   filterIdeas,
+  ideaActionAria,
+  ideaCaptureError,
+  ideaFiltersActive,
   ideaItems,
   ideaSuggestions,
   isIdeaDirty,
   nonIdeaItems,
   postTabCounts,
+  showIdeaFilterRow,
 } from './ideas.ts';
 
 assert.deepEqual(postTabCounts([]), { posts: 0, ideas: 0 });
@@ -61,5 +67,28 @@ assert.ok(sugg.formats.includes('story') && sugg.formats.includes('list'));
 assert.equal(filterIdeas(ideas, 'newer', '', '').length, 1);
 assert.equal(filterIdeas(ideas, '', 'pricing', '').length, 1);
 assert.equal(filterIdeas(ideas, '', '', 'list').length, 1);
+
+assert.equal(showIdeaFilterRow(5), false);
+assert.equal(showIdeaFilterRow(6), true);
+assert.equal(ideaFiltersActive('', '', ''), false);
+assert.equal(ideaFiltersActive('q', '', ''), true);
+assert.equal(ideaFiltersActive('', 't', ''), true);
+assert.equal(ideaCaptureError('  ', 'Write the idea'), 'Write the idea');
+assert.equal(ideaCaptureError('ok', 'Write the idea'), null);
+assert.equal(ideaActionAria('Promote', 'short'), 'Promote: short');
+assert.equal(
+  ideaActionAria('Promote', 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG'),
+  'Promote: abcdefghijklmnopqrstuvwxyz0123456789ABCD…',
+);
+
+const tabSrc = readFileSync(fileURLToPath(new URL('./IdeasTab.tsx', import.meta.url)), 'utf8');
+assert.ok(!tabSrc.includes('status-idea'), 'ideas tab must not render the idea status badge');
+assert.ok(tabSrc.includes('askConfirm'), 'delete must ask to confirm');
+assert.ok(tabSrc.includes('danger-btn'), 'delete uses danger-btn');
+assert.ok(tabSrc.includes('ideaCaptureError'), 'empty add uses capture error helper');
+assert.ok(tabSrc.includes('showIdeaFilterRow'), 'filter row gated by helper');
+
+const postsSrc = readFileSync(fileURLToPath(new URL('./Posts.tsx', import.meta.url)), 'utf8');
+assert.ok(postsSrc.includes("view !== 'ideas'"), 'hide New idea while on the ideas tab');
 
 console.log('ideas.test.mjs: ok');
