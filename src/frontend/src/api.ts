@@ -175,6 +175,35 @@ export const updateSettings = (
 ) =>
   request<WorkspaceSettings>('PATCH', `${ws(id)}/settings`, patch);
 
+export interface VoiceProfile {
+  voice: string;
+  audience: string;
+  story_bank: string[];
+  topics: string[];
+  never_say: string[];
+  private_notes: string;
+  share_what_worked: boolean;
+  is_empty: boolean;
+  can_edit: boolean;
+  ai_is_cloud: boolean;
+  updated_at: string | null;
+}
+
+export type VoiceProfileUpdate = {
+  voice: string;
+  audience: string;
+  story_bank: string[];
+  topics: string[];
+  never_say: string[];
+  private_notes: string;
+  share_what_worked: boolean;
+};
+
+export const getVoiceProfile = (id: string) =>
+  request<VoiceProfile>('GET', `${ws(id)}/voice-profile`);
+export const saveVoiceProfile = (id: string, body: VoiceProfileUpdate) =>
+  request<VoiceProfile>('PUT', `${ws(id)}/voice-profile`, body);
+
 /** Owner only. The newest backup as the backup service recorded it: status, time and sizes, nothing else. */
 export interface BackupStatus {
   configured: boolean;
