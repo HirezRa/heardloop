@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies: ``uvicorn`` 0.55.0, ``httpx`` 0.29.0; frontend ``@types/react`` 19.3.3, Vite 8.4.0,
+  ``@vitejs/plugin-react`` 6.3.0, Playwright 1.65.1; backend Python image digest refresh;
+  ``softprops/action-gh-release`` 3.0.5. Dependabot skips PostgreSQL and Python major runtime bumps
+  (planning: #189, #190).
+
 ## [0.18.2] - 2026-12-08
 
 Ideas tab layout: capture form, quieter filters, clearer cards.
