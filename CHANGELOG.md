@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-08
+
+Idea backlog UX: ideas save reliably and live on their own tab.
+
+### Fixed
+
+- Saving an idea from Posts creates ``status=idea`` (quick capture sends ``as_idea: true`` without
+  requiring a LinkedIn account). Failed saves show an error next to the actions. Promote requires
+  an account when the idea has none.
+
+### Changed
+
+- Posts tabs: compose · posts (excluding ideas) · ideas. "New idea" opens the ideas tab and focuses
+  capture. Ideas use a short note form (text, topic, format); promote / edit / delete on the card.
+  Deep-linked ideas use a slim editor. Status badge label is singular Idea / \u05e8\u05e2\u05d9\u05d5\u05df.
+
 ## [0.18.0] - 2026-12-07
 
 Writing and planning wave: starter templates, pre-publish warnings, schedule time picker, posting

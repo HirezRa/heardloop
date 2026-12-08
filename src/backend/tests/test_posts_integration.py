@@ -302,14 +302,14 @@ def test_repurpose_copy_creates_draft(client: TestClient, world: World) -> None:
 
 
 def test_idea_promote_and_not_schedulable(client: TestClient, world: World) -> None:  # noqa: F811
-    """Ideas stay out of schedule/publish until promoted to draft (#86)."""
+    """Ideas stay out of schedule/publish until promoted to draft (#86 / prompt 56)."""
     asyncio.run(_set_require_approval(world, False))
     acc = asyncio.run(_add_account(world))
     login(client, "editor@example.com")
+    # Capture without account_id (quick-capture path).
     res = client.post(
         _base(world),
         json={
-            "account_id": str(acc),
             "body": "Idea about pricing",
             "as_idea": True,
             "idea_topic": "pricing",
@@ -320,16 +320,24 @@ def test_idea_promote_and_not_schedulable(client: TestClient, world: World) -> N
     assert res.status_code == 201, res.text
     idea = res.json()
     assert idea["status"] == "idea"
+    assert idea["account_id"] is None
     assert idea["idea_topic"] == "pricing" and idea["idea_format"] == "story"
     url = f"{_base(world)}/{idea['id']}"
     when = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
     blocked = client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client))
     assert blocked.status_code == 409 and blocked.json()["detail"] == "idea_not_schedulable"
     assert client.post(f"{url}/publish-now", headers=_h(client)).status_code == 409
-    promoted = client.post(f"{url}/promote", headers=_h(client)).json()
+    # Promote without account fails when the idea has none.
+    assert client.post(f"{url}/promote", json={}, headers=_h(client)).status_code == 409
+    promoted = client.post(f"{url}/promote", json={"account_id": str(acc)}, headers=_h(client)).json()
     assert promoted["status"] == "draft"
+    assert promoted["account_id"] == str(acc)
     assert promoted["idea_topic"] == "pricing"
     ideas = client.get(f"{_base(world)}?status=idea", headers=_h(client)).json()
     assert all(p["id"] != idea["id"] for p in ideas)
     scheduled = client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client))
     assert scheduled.status_code == 200 and scheduled.json()["status"] == "scheduled"
+
+    # Draft still requires account_id.
+    bad = client.post(_base(world), json={"body": "no account"}, headers=_h(client))
+    assert bad.status_code == 422

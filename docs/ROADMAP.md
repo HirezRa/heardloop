@@ -170,9 +170,9 @@ Keep the opening of every published post with its numbers. A "3 hooks" action su
 to each one the past post it is based on and how that post did. Effort: medium.
 
 ### 5.3 Idea backlog (#86)
-Done: Idea status with topic/format tags, create/promote in Posts, schedule/publish blocked until draft.
-Calendar, approvals, reports and CSV ignore ideas. Topics-by-formats calendar grid and inbound webhook
-ideas can follow later.
+Done: Idea status with topic/format tags; dedicated Ideas tab with quick capture; promote to draft
+(account required). Schedule/publish blocked until draft. Calendar, approvals, reports and CSV ignore
+ideas. Topics-by-formats calendar grid and inbound webhook ideas can follow later.
 
 ### 5.4 Repurpose a strong post (#87)
 Done: from a published post, copy as a new draft without AI, or shorten / translate / reformat through

@@ -251,7 +251,10 @@ class Post(Base):
     campaign_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("campaigns.id", ondelete="SET NULL"))
     # The market this post targets; empty means "the campaign's audience, else none".
     audience_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("audiences.id", ondelete="SET NULL"))
-    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("linkedin_accounts.id", ondelete="RESTRICT"))
+    # Null only while status is idea (prompt 56); promote requires an account before draft.
+    account_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("linkedin_accounts.id", ondelete="RESTRICT"), nullable=True
+    )
     status: Mapped[PostStatus] = mapped_column(_enum(PostStatus), default=PostStatus.DRAFT)
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     # Idea backlog (#86): optional topic/format while status is idea (kept after promote).

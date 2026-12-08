@@ -58,6 +58,8 @@ import { askConfirm, askText } from './dialogs';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
 import PrePublishChecklist from './PrePublishChecklist';
 import { SEE_MORE_AT } from './prePublish';
+import IdeasTab from './IdeasTab';
+import { isIdeaDirty, nonIdeaItems, postTabCounts, type PostsView } from './ideas';
 import { currentMembership } from './workspace';
 
 const MAX_CHARS = 3000;
@@ -97,7 +99,7 @@ const emptyDraft = (accountId = ''): Draft => ({
 
 function draftFromPost(p: Post): Draft {
   return {
-    account_id: p.account_id,
+    account_id: p.account_id ?? '',
     body: p.body,
     media: p.media,
     link: p.link,
@@ -112,14 +114,16 @@ const linkKey = (l: LinkCard | null) => (l ? `${l.url}|${l.title}|${l.descriptio
 
 /** The editor holds changes the server does not have (a new post counts once it has text). */
 function isDraftDirty(selected: Post | null, draft: Draft): boolean {
+  // Ideas: opening "new idea" alone is not dirty; only text/topic/format edits count (prompt 56).
+  if (selected?.status === 'idea' || (!selected && draft.as_idea)) {
+    return isIdeaDirty(selected, draft);
+  }
   return selected
     ? draft.body !== selected.body ||
-        draft.account_id !== selected.account_id ||
+        draft.account_id !== (selected.account_id ?? '') ||
         mediaKey(draft.media) !== mediaKey(selected.media) ||
-        linkKey(draft.link) !== linkKey(selected.link) ||
-        draft.idea_topic !== (selected.idea_topic ?? '') ||
-        draft.idea_format !== (selected.idea_format ?? '')
-    : !!draft.body || draft.as_idea || !!draft.idea_topic || !!draft.idea_format;
+        linkKey(draft.link) !== linkKey(selected.link)
+    : !!draft.body;
 }
 
 function errorText(err: unknown): string {
@@ -606,20 +610,25 @@ export default function Posts({
   const [listState, setListState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<PostStatus | ''>('');
-  // Two tabs: the editor (a new post or the one opened) and the list of posts. Both stay mounted, so a draft
-  // survives switching tabs. The address bar keeps the tab (?post=<id> or ?tab=new, else the list).
-  const [view, setView] = useState<'editor' | 'list'>(() => {
+  // Editor / posts list / ideas. All stay mounted so a draft survives switching tabs.
+  // Address: ?post=<id>, ?tab=new, ?tab=ideas, else the posts list.
+  const [view, setView] = useState<PostsView>(() => {
     const q = new URLSearchParams(window.location.search);
-    return focusPostId || q.get('post') || q.get('tab') === 'new' ? 'editor' : 'list';
+    if (focusPostId || q.get('post') || q.get('tab') === 'new') return 'editor';
+    if (q.get('tab') === 'ideas') return 'ideas';
+    return 'list';
   });
+  const [focusIdeaCapture, setFocusIdeaCapture] = useState(false);
   const [allPublished, setAllPublished] = useState(false);
+  const tabCounts = useMemo(() => postTabCounts(items), [items]);
+  const listItems = useMemo(() => nonIdeaItems(items), [items]);
   // shortcut: filters the posts already loaded (the newest 100), move to the API when lists grow past that.
   const shownItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return items.filter(
+    return listItems.filter(
       (p) => (!statusFilter || p.status === statusFilter) && (!q || p.body.toLowerCase().includes(q)),
     );
-  }, [items, search, statusFilter]);
+  }, [listItems, search, statusFilter]);
   // Posts still being worked on are all shown; published ones are history: the newest few, the rest on request.
   const workingItems = shownItems.filter((p) => p.status !== 'published');
   const publishedItems = shownItems.filter((p) => p.status === 'published');
@@ -720,9 +729,10 @@ export default function Posts({
   }, [dirty]);
   useEffect(() => () => setUnsaved(false), []);
 
-  // The open post is part of the address (?post=), so a reload or a copied link opens it again.
+  // The open post / tab is part of the address, so a reload or a copied link opens it again.
   useEffect(() => {
     if (view === 'list') replaceUrl(sectionUrl('posts'));
+    else if (view === 'ideas') replaceUrl(sectionUrl('posts', { tab: 'ideas' }));
     else replaceUrl(sectionUrl('posts', selected ? { post: selected.id } : { tab: 'new' }));
   }, [selected?.id, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -752,25 +762,44 @@ export default function Posts({
     });
   }
 
-  /** Tabs: arrow keys move between the two (either arrow, so it works the same in right-to-left), Home/End jump. */
+  const TAB_ORDER: PostsView[] = ['editor', 'list', 'ideas'];
+
+  /** Tabs: arrow keys move between them (either arrow, so it works the same in right-to-left), Home/End jump. */
   function onTabKey(e: KeyboardEvent<HTMLButtonElement>) {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
-    const next = e.key === 'Home' ? 'editor' : e.key === 'End' ? 'list' : view === 'editor' ? 'list' : 'editor';
+    const i = TAB_ORDER.indexOf(view);
+    const next =
+      e.key === 'Home'
+        ? TAB_ORDER[0]
+        : e.key === 'End'
+          ? TAB_ORDER[TAB_ORDER.length - 1]
+          : TAB_ORDER[(i + 1) % TAB_ORDER.length];
     setView(next);
     document.getElementById(`posts-tab-${next}`)?.focus();
   }
 
-  async function startNew(asIdea = false) {
+  async function startNew() {
     if (!(await confirmDiscard())) return;
     replaceUrl(sectionUrl('posts'));
     setSelected(null);
     setNewCampaignId('');
     setNewAudienceId(audiences.find((a) => a.is_default)?.id ?? '');
-    setDraft({ ...emptyDraft(active[0]?.id ?? ''), as_idea: asIdea });
+    setDraft(emptyDraft(active[0]?.id ?? ''));
     setPlaceholdersLeft([]);
     setMsg({});
     revealEditor();
+  }
+
+  /** Ideas live on their own tab with quick capture — not the full post editor (prompt 56). */
+  async function openIdeasTab(focusCapture = false) {
+    if (!(await confirmDiscard())) return;
+    setSelected(null);
+    setDraft(emptyDraft(active[0]?.id ?? ''));
+    setPlaceholdersLeft([]);
+    setMsg({});
+    setView('ideas');
+    setFocusIdeaCapture(focusCapture);
   }
 
   async function pickMedia(file: File | undefined) {
@@ -814,9 +843,10 @@ export default function Posts({
   }
 
   const status = selected?.status;
+  const slimIdea = status === 'idea';
   const editable =
     !status || ['idea', 'draft', 'pending_approval', 'approved', 'scheduled', 'failed'].includes(status);
-  const showIdeaFields = (!selected && draft.as_idea) || status === 'idea';
+  const showIdeaFields = slimIdea;
   const imported = !!selected && isImported(selected);
   // An imported post is already live; only its text (and campaign) can still be filled in.
   const importedLive = imported && status === 'published';
@@ -838,8 +868,9 @@ export default function Posts({
       await run(() => updatePost(wsId, selected.id, { body: draft.body }), t.posts.saved);
       return;
     }
-    if (!draft.account_id) return setMsg({ error: t.posts.chooseAccount });
-    if (linkIncomplete) return setMsg({ error: t.linkCard.titleRequired });
+    const savingIdea = status === 'idea' || (!selected && draft.as_idea);
+    if (!savingIdea && !draft.account_id) return setMsg({ error: t.posts.chooseAccount });
+    if (!savingIdea && linkIncomplete) return setMsg({ error: t.linkCard.titleRequired });
     if (
       selected &&
       status !== 'draft' &&
@@ -853,27 +884,33 @@ export default function Posts({
         selected
           ? updatePost(wsId, selected.id, {
               body: draft.body,
-              account_id: draft.account_id,
-              media_ids: draft.media.map((m) => m.id),
-              link: draft.link,
               ...(status === 'idea'
                 ? {
                     idea_topic: draft.idea_topic.trim() || null,
                     idea_format: draft.idea_format.trim() || null,
                   }
-                : {}),
+                : {
+                    account_id: draft.account_id,
+                    media_ids: draft.media.map((m) => m.id),
+                    link: draft.link,
+                  }),
             })
-          : createPost(wsId, {
-              account_id: draft.account_id,
-              body: draft.body,
-              media_ids: draft.media.map((m) => m.id),
-              campaign_id: newCampaignId || null,
-              audience_id: newAudienceId || null,
-              link: draft.link,
-              as_idea: draft.as_idea,
-              idea_topic: draft.as_idea ? draft.idea_topic.trim() || null : undefined,
-              idea_format: draft.as_idea ? draft.idea_format.trim() || null : undefined,
-            }),
+          : draft.as_idea
+            ? createPost(wsId, {
+                body: draft.body,
+                as_idea: true,
+                media_ids: [],
+                idea_topic: draft.idea_topic.trim() || null,
+                idea_format: draft.idea_format.trim() || null,
+              })
+            : createPost(wsId, {
+                account_id: draft.account_id,
+                body: draft.body,
+                media_ids: draft.media.map((m) => m.id),
+                campaign_id: newCampaignId || null,
+                audience_id: newAudienceId || null,
+                link: draft.link,
+              }),
       t.posts.saved,
     );
   }
@@ -1004,16 +1041,31 @@ export default function Posts({
             onKeyDown={onTabKey}
           >
             {t.posts.list}
-            {listState === 'ready' && <span className="tab-count"> ({items.length})</span>}
+            {listState === 'ready' && <span className="tab-count"> ({tabCounts.posts})</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="posts-tab-ideas"
+            aria-selected={view === 'ideas'}
+            aria-controls="posts-panel-ideas"
+            tabIndex={view === 'ideas' ? 0 : -1}
+            onClick={() => {
+              void openIdeasTab(false);
+            }}
+            onKeyDown={onTabKey}
+          >
+            {t.posts.ideasTab}
+            {listState === 'ready' && <span className="tab-count"> ({tabCounts.ideas})</span>}
           </button>
         </div>
         {canWrite && (
           <div className="tabs-actions">
-            <button type="button" className="primary" onClick={() => void startNew(false)}>
+            <button type="button" className="primary" onClick={() => void startNew()}>
               <Icon name="plus" size={16} />
               {t.posts.new}
             </button>
-            <button type="button" onClick={() => void startNew(true)}>
+            <button type="button" onClick={() => void openIdeasTab(true)}>
               {t.posts.newIdea}
             </button>
             <button
@@ -1029,6 +1081,29 @@ export default function Posts({
           </div>
         )}
       </div>
+
+      {view === 'ideas' && (
+        <IdeasTab
+          workspaceId={wsId}
+          items={items}
+          accounts={accounts}
+          timeZone={timeZone}
+          canWrite={canWrite}
+          focusCapture={focusIdeaCapture}
+          onChanged={() => {
+            setFocusIdeaCapture(false);
+            load();
+          }}
+          onPromoted={(draftPost) => {
+            setFocusIdeaCapture(false);
+            setSelected(draftPost);
+            setDraft(draftFromPost(draftPost));
+            setMsg({ ok: t.posts.ideaPromoted });
+            revealEditor();
+            load();
+          }}
+        />
+      )}
 
       <section
         className="card posts-list-tab"
@@ -1061,16 +1136,18 @@ export default function Posts({
               aria-label={t.posts.statusFilter}
             >
               <option value="">{t.posts.allStatuses}</option>
-              {(Object.keys(t.posts.statuses) as PostStatus[]).map((st) => (
-                <option key={st} value={st}>
-                  {t.posts.statuses[st]}
-                </option>
-              ))}
+              {(Object.keys(t.posts.statuses) as PostStatus[])
+                .filter((st) => st !== 'idea')
+                .map((st) => (
+                  <option key={st} value={st}>
+                    {t.posts.statuses[st]}
+                  </option>
+                ))}
             </select>
           </div>
         )}
-        {listState === 'ready' && items.length === 0 && <p className="muted">{t.posts.none}</p>}
-        {items.length > 0 && shownItems.length === 0 && (
+        {listState === 'ready' && listItems.length === 0 && <p className="muted">{t.posts.none}</p>}
+        {listItems.length > 0 && shownItems.length === 0 && (
           <p className="muted" role="status">
             {t.posts.noMatch}
           </p>
@@ -1109,7 +1186,7 @@ export default function Posts({
         hidden={view !== 'editor'}
       >
         <h2 ref={editorHeadingRef} tabIndex={-1} className="editor-title">
-          {selected ? t.posts.edit : draft.as_idea ? t.posts.newIdea : t.posts.new}
+          {slimIdea ? t.posts.statuses.idea : selected ? t.posts.edit : t.posts.new}
         </h2>
         {showIdeaFields && canWrite && (
           <p className="muted small" role="status">
@@ -1121,7 +1198,7 @@ export default function Posts({
             {t.ux.unsavedNote}
           </p>
         )}
-        {active.length === 0 && <p className="error">{t.posts.noActiveAccount}</p>}
+        {!slimIdea && active.length === 0 && <p className="error">{t.posts.noActiveAccount}</p>}
         {selected?.last_review_comment && (
           <p className="banner">
             {t.posts.reviewComment} <span dir="auto">{selected.last_review_comment}</span>
@@ -1213,7 +1290,7 @@ export default function Posts({
         )}
         {selected?.status === 'publishing' && <p className="muted">{t.posts.publishing}</p>}
 
-        {canWrite && !selected && (
+        {canWrite && !selected && !slimIdea && (
           <div className="actions" style={{ marginBottom: 8 }}>
             <button
               type="button"
@@ -1254,6 +1331,7 @@ export default function Posts({
               </label>
             </>
           )}
+          {!slimIdea && (
           <label>
             {t.posts.account}
             <select
@@ -1270,67 +1348,72 @@ export default function Posts({
               ))}
             </select>
           </label>
-          <label>
-            {t.posts.campaign}
-            <select
-              value={selected ? (selected.campaign_id ?? '') : newCampaignId}
-              disabled={!canWrite || busy || status === 'publishing'}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (!selected) return setNewCampaignId(value);
-                void run(() => updatePost(wsId, selected.id, { campaign_id: value || null }), t.posts.campaignSaved);
-              }}
-            >
-              <option value="">{t.posts.noCampaign}</option>
-              {campaigns
-                .filter((c) => c.status !== 'archived' || c.id === selected?.campaign_id)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
+          )}
+          {!slimIdea && (
+            <>
+              <label>
+                {t.posts.campaign}
+                <select
+                  value={selected ? (selected.campaign_id ?? '') : newCampaignId}
+                  disabled={!canWrite || busy || status === 'publishing'}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (!selected) return setNewCampaignId(value);
+                    void run(() => updatePost(wsId, selected.id, { campaign_id: value || null }), t.posts.campaignSaved);
+                  }}
+                >
+                  <option value="">{t.posts.noCampaign}</option>
+                  {campaigns
+                    .filter((c) => c.status !== 'archived' || c.id === selected?.campaign_id)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                {t.posts.audience}
+                <select
+                  value={selected ? (selected.audience_id ?? '') : newAudienceId}
+                  disabled={!canWrite || busy || status === 'publishing' || audiences.length === 0}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (!selected) return setNewAudienceId(value);
+                    void run(() => updatePost(wsId, selected.id, { audience_id: value || null }), t.posts.audienceSaved);
+                  }}
+                >
+                  <option value="">
+                    {audiences.length === 0
+                      ? t.posts.noAudiencesOption
+                      : inheritedAudience
+                        ? t.posts.inheritedAudience(`${inheritedAudience.code} · ${inheritedAudience.name}`)
+                        : t.posts.noAudience}
                   </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            {t.posts.audience}
-            <select
-              value={selected ? (selected.audience_id ?? '') : newAudienceId}
-              disabled={!canWrite || busy || status === 'publishing' || audiences.length === 0}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (!selected) return setNewAudienceId(value);
-                void run(() => updatePost(wsId, selected.id, { audience_id: value || null }), t.posts.audienceSaved);
-              }}
-            >
-              <option value="">
-                {audiences.length === 0
-                  ? t.posts.noAudiencesOption
-                  : inheritedAudience
-                    ? t.posts.inheritedAudience(`${inheritedAudience.code} · ${inheritedAudience.name}`)
-                    : t.posts.noAudience}
-              </option>
-              {audiences.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.code} · {a.name} ({a.time_zone})
-                </option>
-              ))}
-            </select>
-            {audiences.length === 0 && canWrite && (
-              <span className="muted small">
-                {t.posts.noAudiencesYet}{' '}
-                {onOpenAudiences && (
-                  <button type="button" className="link" onClick={onOpenAudiences}>
-                    {t.posts.setUpAudiences}
-                  </button>
+                  {audiences.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.code} · {a.name} ({a.time_zone})
+                    </option>
+                  ))}
+                </select>
+                {audiences.length === 0 && canWrite && (
+                  <span className="muted small">
+                    {t.posts.noAudiencesYet}{' '}
+                    {onOpenAudiences && (
+                      <button type="button" className="link" onClick={onOpenAudiences}>
+                        {t.posts.setUpAudiences}
+                      </button>
+                    )}
+                  </span>
                 )}
-              </span>
-            )}
-          </label>
+              </label>
+            </>
+          )}
           {importedLive && canWrite && <p className="muted small">{t.posts.importedHint}</p>}
           {/* Not a wrapping <label>: it would label the first toolbar button instead of the text area. */}
           <div className="field">
-            <label htmlFor="post-body">{t.posts.text}</label>
-            {canWrite && textEditable && (
+            <label htmlFor="post-body">{slimIdea ? t.posts.ideaCaptureLabel : t.posts.text}</label>
+            {canWrite && textEditable && !slimIdea && (
               <EditorToolbar
                 textareaRef={textareaRef}
                 value={draft.body}
@@ -1342,7 +1425,7 @@ export default function Posts({
               id="post-body"
               ref={textareaRef}
               dir="auto"
-              rows={10}
+              rows={slimIdea ? 6 : 10}
               value={draft.body}
               disabled={!canWrite || !textEditable}
               placeholder={imported ? t.posts.importedPlaceholder : undefined}
@@ -1363,17 +1446,17 @@ export default function Posts({
               {count} / {MAX_CHARS}
               {units !== count && <span className="muted"> ({units})</span>}
             </span>
-            {styled > 0.2 && <span className="muted small warn-text">{t.editor.accessibilityWarning}</span>}
+            {!slimIdea && styled > 0.2 && <span className="muted small warn-text">{t.editor.accessibilityWarning}</span>}
           </div>
-          {placeholdersLeft.length > 0 && (
+          {!slimIdea && placeholdersLeft.length > 0 && (
             <p className="muted small warn-text" role="status">
               {t.posts.placeholdersRemain(placeholdersLeft)}
             </p>
           )}
-          {canWrite && textEditable && (
+          {canWrite && textEditable && !slimIdea && (
             <HashtagPicker workspaceId={wsId} body={draft.body} onChange={(body) => setDraft({ ...draft, body })} disabled={busy} />
           )}
-          {canWrite && textEditable && me.ai_assist && (
+          {canWrite && textEditable && !slimIdea && me.ai_assist && (
             <AiAssistant
               workspaceId={wsId}
               destination={me.ai_host ?? null}
@@ -1386,7 +1469,7 @@ export default function Posts({
               disabled={busy}
             />
           )}
-          {canWrite && editable && (
+          {!slimIdea && canWrite && editable && (
             <div className="image-row">
               {draft.media.length === 0 ? (
                 <label className="file-btn">
@@ -1413,39 +1496,54 @@ export default function Posts({
               )}
             </div>
           )}
-          {draft.media[0]?.mime_type?.startsWith('video/') ? (
-            <p className="muted small">{t.linkCard.notWithVideo}</p>
-          ) : (canWrite && editable) || draft.link ? (
-            <LinkCardEditor
-              key={selected?.id ?? 'new'}
-              workspaceId={wsId}
-              value={draft.link}
-              onChange={(link) => setDraft({ ...draft, link })}
-              disabled={!canWrite || !editable || busy}
-              hasImage={draft.media.length > 0}
-            />
-          ) : null}
+          {!slimIdea &&
+            (draft.media[0]?.mime_type?.startsWith('video/') ? (
+              <p className="muted small">{t.linkCard.notWithVideo}</p>
+            ) : (canWrite && editable) || draft.link ? (
+              <LinkCardEditor
+                key={selected?.id ?? 'new'}
+                workspaceId={wsId}
+                value={draft.link}
+                onChange={(link) => setDraft({ ...draft, link })}
+                disabled={!canWrite || !editable || busy}
+                hasImage={draft.media.length > 0}
+              />
+            ) : null)}
         </div>
 
-        <div className="preview-head">
-          <span className="muted small">{t.posts.preview}</span>
-          <button type="button" className="link" onClick={() => setFullPreview(true)}>
-            {t.posts.fullPreview}
-          </button>
-        </div>
-        <Preview name={accountName} body={draft.body} media={draft.media[0]} link={draft.link} imported={imported} />
-        {textEditable && <PrePublishChecklist body={draft.body} />}
-        {fullPreview && (
-          <FullPreview
-            name={accountName}
-            body={draft.body}
-            media={draft.media[0]}
-            link={draft.link}
-            imported={imported}
-            onClose={() => setFullPreview(false)}
-          />
+        {!slimIdea && (
+          <>
+            <div className="preview-head">
+              <span className="muted small">{t.posts.preview}</span>
+              <button type="button" className="link" onClick={() => setFullPreview(true)}>
+                {t.posts.fullPreview}
+              </button>
+            </div>
+            <Preview name={accountName} body={draft.body} media={draft.media[0]} link={draft.link} imported={imported} />
+            {textEditable && <PrePublishChecklist body={draft.body} />}
+            {fullPreview && (
+              <FullPreview
+                name={accountName}
+                body={draft.body}
+                media={draft.media[0]}
+                link={draft.link}
+                imported={imported}
+                onClose={() => setFullPreview(false)}
+              />
+            )}
+          </>
         )}
 
+        {msg.error && (
+          <p className="error" role="alert">
+            {msg.error}
+          </p>
+        )}
+        {msg.ok && (
+          <p className="ok" role="status">
+            {msg.ok}
+          </p>
+        )}
         {canWrite && (
           <div className="actions editor-actions">
             {textEditable && (
@@ -1457,7 +1555,7 @@ export default function Posts({
                   !dirty ||
                   (!importedLive && !draft.body.trim()) ||
                   count > MAX_CHARS ||
-                  placeholdersLeft.length > 0
+                  (!slimIdea && placeholdersLeft.length > 0)
                 }
                 onClick={save}
               >
@@ -1487,7 +1585,31 @@ export default function Posts({
                 type="button"
                 className="primary"
                 disabled={busy}
-                onClick={() => run(() => promoteIdea(wsId, selected.id), t.posts.promoted)}
+                onClick={() => {
+                  void (async () => {
+                    if (active.length === 0) {
+                      setMsg({ error: t.posts.noActiveAccount });
+                      return;
+                    }
+                    let accountId = selected.account_id ?? (active.length === 1 ? active[0].id : null);
+                    if (!accountId) {
+                      // Multi-account: confirm the first active (full picker lives on the Ideas tab).
+                      if (
+                        !(await askConfirm(`${t.posts.promote} — ${active[0].display_name}?`, {
+                          confirmLabel: t.posts.promote,
+                        }))
+                      ) {
+                        return;
+                      }
+                      accountId = active[0].id;
+                    }
+                    void run(async () => {
+                      const draftPost = await promoteIdea(wsId, selected.id, accountId);
+                      setDraft(draftFromPost(draftPost));
+                      return draftPost;
+                    }, t.posts.ideaPromoted);
+                  })();
+                }}
               >
                 {t.posts.promote}
               </button>
@@ -1610,8 +1732,6 @@ export default function Posts({
             · {t.posts.timeZoneNote(timeZone)}
           </p>
         )}
-        {msg.error && <p className="error" role="alert">{msg.error}</p>}
-        {msg.ok && <p className="ok" role="status">{msg.ok}</p>}
       </section>
       {showHistory && selected && (
         <HistoryPanel
