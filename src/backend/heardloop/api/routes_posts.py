@@ -14,7 +14,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from heardloop import audit
 from heardloop.ai_assist import AssistAction, AssistError, assist
-from heardloop.voice_profile import format_ai_context, load_profile, view_from_row
 from heardloop.ai_runtime import resolve_endpoint
 from heardloop.api.deps import Db, WorkspaceAccess, client_ip, require_client_header, require_permission
 from heardloop.api.post_approval import version_approved
@@ -62,6 +61,7 @@ from heardloop.models import (
 )
 from heardloop.notify import members_with_roles, notify, post_author
 from heardloop.timeutil import utcnow
+from heardloop.voice_profile import format_ai_context, load_profile, view_from_row
 
 router = APIRouter(
     prefix="/api/v1/workspaces/{workspace_id}/posts",
