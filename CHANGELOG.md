@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Finish later" keeps the progress in this browser and the wizard stays on the profile screen. With AI the
   draft is written from your answers and texts; without AI your answers become the draft. Private notes and
   the "what worked" setting are kept; the sample texts are never stored.
+- Hook library (#85): the editor's "Openings that worked" lists the openings of published posts (the text
+  before "see more", same cut as the pre-publish check) with impressions and engagement rate, best first. The
+  openings are extracted without AI and kept with the post. With AI, "3 hooks" suggests three openings for the
+  current text; each shows the closest past opening and how it did, and "Use this opening" replaces only the
+  first sentence.
 
 ### Changed
 

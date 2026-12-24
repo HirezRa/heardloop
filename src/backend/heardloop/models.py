@@ -442,6 +442,22 @@ class WorkspaceVoiceProfile(Base):
     updated_at: Mapped[datetime] = _ts()
 
 
+class PostHook(Base):
+    """The opening of a published post (text before "see more"), kept for the hook library (#85).
+
+    Derived from the post's current version; `version_id` tells when it must be extracted again.
+    """
+
+    __tablename__ = "post_hooks"
+    __table_args__ = (Index("ix_post_hooks_workspace", "workspace_id"),)
+    post_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    hook: Mapped[str] = mapped_column(String(400), default="", server_default="")
+    traits: Mapped[list[str]] = mapped_column(ARRAY(String(32)), default=list, server_default="{}")
+    updated_at: Mapped[datetime] = _ts()
+
+
 class Notification(Base):
     """One message for one user. In-app always; e-mail is delivered by the worker (outbox)."""
 

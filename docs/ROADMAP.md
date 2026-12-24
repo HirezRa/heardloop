@@ -43,7 +43,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 22 | AI connection check for Ollama (#112) | AI | Medium | ✅ |
 | 23 | External AI providers: OpenRouter, OpenAI, Anthropic (#115) | AI | Medium | ✅ |
 | 15 | "What worked" loop from reports to writing (#90) | Learn | Medium | 🗓️ |
-| 16 | Hook library and variants (#85) | Learn | Medium | 🗓️ |
+| 16 | Hook library and variants (#85) | Learn | Medium | ✅ |
 | 17 | Idea backlog (#86) | Planning | Medium | ✅ |
 | 18 | Repurpose a strong post (#87) | Writing | Low-Medium | ✅ |
 | 19 | Posting streak (#88) | Planning | Low-Medium | ✅ |
@@ -176,6 +176,10 @@ rules: with a handful of posts per audience, patterns are guesses. Effort: mediu
 ### 5.2 Hook library and variants (#85)
 Keep the opening of every published post with its numbers. A "3 hooks" action suggests openings and shows next
 to each one the past post it is based on and how that post did. Effort: medium.
+Done (Wave 4): openings use the pre-publish "see more" cut (210 characters, last line break or sentence end) and
+are stored per post with fixed traits (question, number, first person, short, line break, emoji), refreshed when
+the current version changes. The library is read-only and needs no AI; "3 hooks" matches each suggestion to the
+measured past opening with the most shared words.
 
 ### 5.3 Idea backlog (#86)
 Done: Idea status with topic/format tags; dedicated Ideas tab with quick capture; promote to draft

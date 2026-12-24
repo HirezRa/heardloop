@@ -23,6 +23,7 @@ from heardloop.api import (
     routes_backup_restore,
     routes_calendar,
     routes_campaigns,
+    routes_hooks,
     routes_linkedin,
     routes_media,
     routes_metrics,
@@ -182,6 +183,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_settings.router)
     app.include_router(routes_settings_transfer.router)
     app.include_router(routes_voice_profile.router)
+    app.include_router(routes_hooks.router)
     app.include_router(routes_backup.router)
     app.include_router(routes_backup_restore.router)
     app.include_router(routes_ai.router)

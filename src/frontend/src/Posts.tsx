@@ -61,6 +61,7 @@ import PrePublishChecklist from './PrePublishChecklist';
 import { SEE_MORE_AT } from './prePublish';
 import IdeasTab from './IdeasTab';
 import DraftFromIdea from './DraftFromIdea';
+import HookIdeas from './HookIdeas';
 import { isIdeaDirty, nonIdeaItems, postTabCounts, type PostsView } from './ideas';
 import { currentMembership } from './workspace';
 
@@ -1507,6 +1508,20 @@ export default function Posts({
               onUse={(d) => {
                 setDraft({ ...draft, body: d.text });
                 setPlaceholdersLeft(leftoverPlaceholders(d.text));
+              }}
+            />
+          )}
+          {textEditable && !slimIdea && (
+            <HookIdeas
+              key={wsId}
+              workspaceId={wsId}
+              body={draft.body}
+              aiOn={!!me.ai_assist}
+              canWrite={canWrite}
+              disabled={busy}
+              onChange={(body) => {
+                setDraft({ ...draft, body });
+                setPlaceholdersLeft(leftoverPlaceholders(body));
               }}
             />
           )}

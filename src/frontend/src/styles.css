@@ -1172,6 +1172,17 @@ details.unmeasured[open] summary { margin-bottom: 12px; }
 .draft-idea-q-actions button, .draft-idea .actions button { min-block-size: 44px; }
 .draft-idea-link { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--accent-text); }
 .draft-idea-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.hook-ideas-btn { min-block-size: 44px; align-self: flex-start; }
+.hook-ideas { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.hook-ideas-title { font-size: var(--fs-sm); margin: 0; }
+.hook-ideas .actions button { min-block-size: 44px; }
+.hook-list, .hook-suggestions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hook-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+.hook-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.hook-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block-start: 4px; }
+.hook-trait { font-size: var(--fs-xs); border: 1px solid var(--border); border-radius: 999px; padding-inline: 8px; }
+.hook-suggestion { border: 1px solid var(--accent-text); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.hook-similar { display: flex; flex-direction: column; gap: 4px; padding-inline-start: 12px; border-inline-start: 2px solid var(--border); }
 .best-times { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 /* Signed-in devices (Settings -> Sign-in & security) */
