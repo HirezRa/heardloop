@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `story-bank.md`, `rules.md` and `AGENTS.md`. Import previews a per-file diff, then merges, replaces or
   keeps each file. Private notes are never exported or changed. Strict limits (1 MB zip, 200 KB per file,
   10 entries, allowed names only, no folders, links or encrypted entries, zip-bomb ratio guard).
+- Ask before write (#83): "Draft from this idea" on idea cards and in the editor. The AI first asks two or
+  three short questions about missing facts; answer, skip a question or write anyway. Answers can be saved to
+  the story bank with one click. Questions and the draft are not stored until you create the draft or
+  replace the text. Without AI the button explains how to connect it.
 
 ### Changed
 

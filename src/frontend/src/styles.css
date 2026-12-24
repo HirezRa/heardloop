@@ -1148,6 +1148,17 @@ details.unmeasured[open] summary { margin-bottom: 12px; }
 .ai-setup .ai-field input,
 .ai-setup .ai-field select { width: 100%; max-width: 100%; box-sizing: border-box; }
 .ai-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Ask before write (#83) */
+.draft-idea-btn { min-block-size: 44px; align-self: flex-start; }
+.draft-idea { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.draft-idea-title { font-size: var(--fs-sm); margin: 0; }
+.draft-idea-form { display: flex; flex-direction: column; gap: 12px; }
+.draft-idea-question { display: flex; flex-direction: column; gap: 6px; }
+.draft-idea-question > label { font-weight: 600; }
+.draft-idea-question button.link { min-block-size: 44px; }
+.draft-idea-q-actions button, .draft-idea .actions button { min-block-size: 44px; }
+.draft-idea-link { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--accent-text); }
+.draft-idea-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .best-times { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 /* Signed-in devices (Settings -> Sign-in & security) */

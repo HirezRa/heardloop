@@ -9,6 +9,7 @@ import {
   type Post,
 } from './api';
 import { askConfirm } from './dialogs';
+import DraftFromIdea, { type IdeaDraft } from './DraftFromIdea';
 import { formatDateTime } from './dates';
 import Icon from './Icon';
 import { t } from './i18n';
@@ -83,6 +84,8 @@ export default function IdeasTab({
   accounts,
   timeZone,
   canWrite,
+  aiOn,
+  isOwner,
   focusCapture,
   onChanged,
   onPromoted,
@@ -92,6 +95,8 @@ export default function IdeasTab({
   accounts: LinkedInAccount[];
   timeZone: string;
   canWrite: boolean;
+  aiOn: boolean;
+  isOwner: boolean;
   focusCapture: boolean;
   onChanged: () => void;
   onPromoted: (draft: Post) => void;
@@ -243,6 +248,16 @@ export default function IdeasTab({
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Ask before write (#83): the draft is a new post; the idea stays in Ideas. */
+  async function createFromIdea(p: Post, d: IdeaDraft): Promise<string | void> {
+    const accountId = p.account_id ?? active[0]?.id;
+    if (!accountId) return t.posts.noActiveAccount;
+    const draft = await createPost(workspaceId, { account_id: accountId, body: d.text });
+    setMsg({ ok: t.draftIdea.created });
+    onChanged();
+    onPromoted(draft);
   }
 
   function requestPromote(p: Post) {
@@ -501,6 +516,17 @@ export default function IdeasTab({
                         {t.posts.delete}
                       </button>
                     </div>
+                  )}
+                  {canWrite && (
+                    <DraftFromIdea
+                      workspaceId={workspaceId}
+                      idea={p.body}
+                      aiOn={aiOn}
+                      isOwner={isOwner}
+                      disabled={busy}
+                      useLabel={t.draftIdea.createDraft}
+                      onUse={(d) => createFromIdea(p, d)}
+                    />
                   )}
                   {promoteId === p.id && (
                     <div className="idea-promote-pick">

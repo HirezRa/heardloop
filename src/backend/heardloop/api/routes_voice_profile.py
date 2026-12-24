@@ -13,6 +13,7 @@ from heardloop import voice_profile_zip as vzip
 from heardloop.ai_runtime import load_row
 from heardloop.api.deps import Db, WorkspaceAccess, require_client_header, require_permission
 from heardloop.api.schemas import (
+    StoryBankAdd,
     VoiceProfileImportPreviewOut,
     VoiceProfileOut,
     VoiceProfileUpdate,
@@ -108,6 +109,38 @@ async def put_voice_profile(
         can_edit=True,
         ai_is_cloud=await _ai_is_cloud(db),
     )
+
+
+STORY_BANK_MAX = 50
+
+
+@router.post("/story-bank")
+async def add_story_bank_item(
+    body: StoryBankAdd, access: WriteAccess, request: Request, db: Db
+) -> VoiceProfileOut:
+    """Append one item (e.g. an answer from Ask before write, #83); a duplicate is a no-op."""
+    row = await load_profile(db, access.workspace_id)
+    current = list(row.story_bank or []) if row is not None else []
+    if body.item.casefold() not in {s.casefold() for s in current}:
+        if len(current) >= STORY_BANK_MAX:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "story_bank_full")
+        row = row or await get_or_create_profile(db, access.workspace_id)
+        row.story_bank = [*current, body.item]
+        row.updated_at = utcnow()
+        audit.record(
+            db,
+            action="voice_profile.updated",
+            entity="workspace_voice_profile",
+            entity_id=access.workspace_id,
+            actor_id=access.principal.user.id,
+            workspace_id=access.workspace_id,
+            ip_address=request.client.host if request.client else None,
+            changes={"fields": ["story_bank"]},
+            now=utcnow(),
+        )
+        await db.commit()
+        await db.refresh(row)
+    return _out(view_from_row(row), can_edit=True, ai_is_cloud=await _ai_is_cloud(db))
 
 
 ImportMode = Annotated[Literal["skip", "merge", "replace"], Query()]

@@ -575,6 +575,54 @@ class AssistOut(BaseModel):
     foreign_words: list[str] = Field(default_factory=list)
 
 
+class DraftQuestionsRequest(Strict):
+    """Ask before write (#83): the idea the AI asks about. Nothing is stored."""
+
+    idea: str = Field(min_length=1, max_length=POST_MAX_CHARS)
+
+    @field_validator("idea")
+    @classmethod
+    def _idea_text(cls, v: str) -> str:
+        return _reject_controls(v, allow_newline=True)
+
+
+class DraftQuestionsOut(BaseModel):
+    questions: list[str]
+
+
+class DraftAnswer(Strict):
+    question: str = Field(min_length=1, max_length=300)
+    answer: str = Field(default="", max_length=2_000)
+
+    @field_validator("question", "answer")
+    @classmethod
+    def _answer_text(cls, v: str) -> str:
+        return _reject_controls(v, allow_newline=True)
+
+
+class DraftFromIdeaRequest(Strict):
+    idea: str = Field(min_length=1, max_length=POST_MAX_CHARS)
+    answers: list[DraftAnswer] = Field(default_factory=list, max_length=3)
+    tone: AssistTone | None = None
+
+    @field_validator("idea")
+    @classmethod
+    def _idea_text(cls, v: str) -> str:
+        return _reject_controls(v, allow_newline=True)
+
+
+class StoryBankAdd(Strict):
+    item: str = Field(min_length=1, max_length=2_000)
+
+    @field_validator("item")
+    @classmethod
+    def _item_text(cls, v: str) -> str:
+        v = _reject_controls(v, allow_newline=True).strip()
+        if not v:
+            raise ValueError("empty")
+        return v
+
+
 class RepurposeRequest(Strict):
     """Create a new draft from a published post (#87). `copy` needs no AI; other modes use assist."""
 

@@ -13,14 +13,17 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from heardloop import audit
-from heardloop.ai_assist import AssistAction, AssistError, assist
-from heardloop.ai_runtime import resolve_endpoint
+from heardloop.ai_assist import AssistAction, AssistError, ask_questions, assist, draft_from_idea
+from heardloop.ai_runtime import AiEndpoint, resolve_endpoint
 from heardloop.api.deps import Db, WorkspaceAccess, client_ip, require_client_header, require_permission
 from heardloop.api.post_approval import version_approved
 from heardloop.api.routes_media import media_url
 from heardloop.api.schemas import (
     AssistOut,
     AssistRequest,
+    DraftFromIdeaRequest,
+    DraftQuestionsOut,
+    DraftQuestionsRequest,
     HashtagIn,
     HashtagsOut,
     LinkCard,
@@ -418,6 +421,60 @@ async def ai_assist(body: AssistRequest, access: WriteAccess, request: Request, 
     return AssistOut(
         text=result.text,
         hashtags=result.hashtags,
+        warnings=list(result.warnings),
+        foreign_words=list(result.foreign_words),
+    )
+
+
+async def _ai_gate(access: WorkspaceAccess, request: Request, db: Db) -> tuple[AiEndpoint, str | None]:
+    """Shared checks for AI calls: configured, rate limit; returns (endpoint, profile context)."""
+    settings = get_settings()
+    endpoint = await resolve_endpoint(db, protector=request.app.state.token_protector, settings=settings)
+    if not endpoint.ai_configured:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "ai_not_configured")
+    if not _assist_allowed(access.principal.user.id, utcnow()):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
+    profile_ctx = format_ai_context(view_from_row(await load_profile(db, access.workspace_id)))
+    return endpoint, profile_ctx
+
+
+@router.post("/draft-questions")
+async def ai_draft_questions(
+    body: DraftQuestionsRequest, access: WriteAccess, request: Request, db: Db
+) -> DraftQuestionsOut:
+    """Ask before write (#83): 2-3 short questions about facts the idea is missing. Nothing is stored."""
+    endpoint, profile_ctx = await _ai_gate(access, request, db)
+    try:
+        async with _ASSIST_SLOTS:
+            questions = await ask_questions(
+                request.app.state.http, endpoint, body.idea, profile_context=profile_ctx
+            )
+    except AssistError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"ai_failed:{exc.code}") from None
+    return DraftQuestionsOut(questions=questions)
+
+
+@router.post("/draft-from-idea")
+async def ai_draft_from_idea(
+    body: DraftFromIdeaRequest, access: WriteAccess, request: Request, db: Db
+) -> AssistOut:
+    """Ask before write (#83): a draft from the idea plus the answered questions. Nothing is stored."""
+    endpoint, profile_ctx = await _ai_gate(access, request, db)
+    try:
+        async with _ASSIST_SLOTS:
+            result = await draft_from_idea(
+                request.app.state.http,
+                endpoint,
+                body.idea,
+                [(a.question, a.answer) for a in body.answers],
+                body.tone,
+                profile_context=profile_ctx,
+            )
+    except AssistError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"ai_failed:{exc.code}") from None
+    return AssistOut(
+        text=result.text,
+        hashtags=[],
         warnings=list(result.warnings),
         foreign_words=list(result.foreign_words),
     )

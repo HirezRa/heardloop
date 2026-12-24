@@ -38,7 +38,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 10 | Pre-publish check (#80) | Writing | Low | ✅ |
 | 11 | Voice and context profile (#81) | AI | Medium | ✅ |
 | 12 | Export and import the profile as a folder (#82) | AI | Low-Medium | ✅ |
-| 13 | Ask before write (#83) | AI | Medium | 🗓️ |
+| 13 | Ask before write (#83) | AI | Medium | ✅ |
 | 14 | Onboarding wizard (#84) | Setup | Medium | 🗓️ |
 | 22 | AI connection check for Ollama (#112) | AI | Medium | ✅ |
 | 23 | External AI providers: OpenRouter, OpenAI, Anthropic (#115) | AI | Medium | ✅ |
@@ -144,6 +144,9 @@ other names, folders, links or encrypted entries, compression ratio at most 100:
 ### 4.3 Ask before write (#83)
 "Draft from an idea" first returns two or three questions for missing facts (a number, a result, a short story)
 instead of inventing them. The answers can be saved to the story bank. Effort: medium. Depends on 4.1.
+Done (Wave 4): from an idea card (new draft, the idea stays) or the editor (replaces the text). Each question
+can be answered, skipped or saved to the story bank; "Write anyway" skips them all. The draft goes through the
+same cleanup as the assistant. Without AI the button explains how to connect it.
 
 ### 4.4 Onboarding wizard (#84)
 First-run steps: import the LinkedIn analytics export (exists), answer a short voice questionnaire, paste three

@@ -60,6 +60,7 @@ import ShowMore, { SHOW_FIRST } from './ShowMore';
 import PrePublishChecklist from './PrePublishChecklist';
 import { SEE_MORE_AT } from './prePublish';
 import IdeasTab from './IdeasTab';
+import DraftFromIdea from './DraftFromIdea';
 import { isIdeaDirty, nonIdeaItems, postTabCounts, type PostsView } from './ideas';
 import { currentMembership } from './workspace';
 
@@ -1113,6 +1114,8 @@ export default function Posts({
           accounts={accounts}
           timeZone={timeZone}
           canWrite={canWrite}
+          aiOn={!!me.ai_assist}
+          isOwner={role === 'owner'}
           focusCapture={focusIdeaCapture}
           onChanged={() => {
             setFocusIdeaCapture(false);
@@ -1491,6 +1494,20 @@ export default function Posts({
                 setPlaceholdersLeft(leftoverPlaceholders(body));
               }}
               disabled={busy}
+            />
+          )}
+          {canWrite && textEditable && !slimIdea && (
+            <DraftFromIdea
+              workspaceId={wsId}
+              idea={draft.body}
+              aiOn={!!me.ai_assist}
+              isOwner={role === 'owner'}
+              disabled={busy}
+              useLabel={t.draftIdea.replacePost}
+              onUse={(d) => {
+                setDraft({ ...draft, body: d.text });
+                setPlaceholdersLeft(leftoverPlaceholders(d.text));
+              }}
             />
           )}
           {!slimIdea && canWrite && editable && (
