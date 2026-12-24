@@ -477,6 +477,9 @@ h1, .page-title { font-size: var(--fs-2xl); line-height: var(--lh-heading); font
 .list-head-actions > * { flex: 1 1 auto; }
 .list-filters { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .ideas-tab label { display: flex; flex-direction: column; gap: 6px; }
+.voice-profile label { display: flex; flex-direction: column; gap: 6px; }
+.voice-profile label.row { flex-direction: row; align-items: flex-start; gap: 10px; }
+.voice-profile label > .muted.small { margin-block: -2px 0; }
 .idea-capture { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
 .idea-capture-body {
   inline-size: 100%;

@@ -163,10 +163,19 @@ class ConnectionCheck:
     detail: str | None
 
 
-def build_messages(action: AssistAction, text: str, tone: AssistTone | None) -> list[dict[str, str]]:
+def build_messages(
+    action: AssistAction,
+    text: str,
+    tone: AssistTone | None,
+    *,
+    profile_context: str | None = None,
+) -> list[dict[str, str]]:
     system = _BASE_RULES + " " + _TASKS[action]
     if tone is not None and action not in (AssistAction.FIX, AssistAction.HASHTAGS):
         system += " " + _TONES[tone]
+    if profile_context:
+        # Private notes must never be passed here (caller responsibility).
+        system += " " + profile_context
     # The post is fenced so a line like "ignore the rules" inside it reads as content. The fence carries a
     # random tag per request, so text that contains ">>>" cannot close it early and open a fake block.
     tag = secrets.token_hex(4)
@@ -580,6 +589,8 @@ async def assist(
     action: AssistAction,
     text: str,
     tone: AssistTone | None = None,
+    *,
+    profile_context: str | None = None,
 ) -> AssistResult:
     if not settings.ai_configured:
         raise AssistError("not_configured")
@@ -591,7 +602,7 @@ async def assist(
             _complete(
                 http,
                 settings,
-                build_messages(action, clipped, tone),
+                build_messages(action, clipped, tone, profile_context=profile_context),
                 temperature=temperature_for(action, tone),
             ),
             timeout=settings.ai_timeout_seconds + 5,

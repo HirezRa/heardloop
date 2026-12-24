@@ -5,6 +5,7 @@ import {
   deletePost,
   getPost,
   getSettings,
+  getVoiceProfile,
   listAccounts,
   listAudiences,
   listCampaigns,
@@ -620,6 +621,8 @@ export default function Posts({
   });
   const [focusIdeaCapture, setFocusIdeaCapture] = useState(false);
   const [allPublished, setAllPublished] = useState(false);
+  const [neverSay, setNeverSay] = useState<string[]>([]);
+  const [storyBankNumbers, setStoryBankNumbers] = useState<string[]>([]);
   const tabCounts = useMemo(() => postTabCounts(items), [items]);
   const listItems = useMemo(() => nonIdeaItems(items), [items]);
   // shortcut: filters the posts already loaded (the newest 100), move to the API when lists grow past that.
@@ -668,6 +671,25 @@ export default function Posts({
         setWhen(defaultScheduleValue(s.time_zone));
       })
       .catch(() => setRequireApproval(true));
+    getVoiceProfile(wsId)
+      .then((p) => {
+        setNeverSay(p.never_say);
+        const nums: string[] = [];
+        const seen = new Set<string>();
+        for (const item of p.story_bank) {
+          for (const m of item.matchAll(/(?<![\p{L}\p{N}_])(\d+(?:[.,]\d+)?)(?![\p{L}\p{N}_])/gu)) {
+            const key = m[1].replace(',', '.');
+            if (seen.has(key)) continue;
+            seen.add(key);
+            nums.push(m[1]);
+          }
+        }
+        setStoryBankNumbers(nums);
+      })
+      .catch(() => {
+        setNeverSay([]);
+        setStoryBankNumbers([]);
+      });
   }, [wsId, load]);
 
   // Refresh while something is on its way to LinkedIn.
@@ -1522,7 +1544,12 @@ export default function Posts({
               </button>
             </div>
             <Preview name={accountName} body={draft.body} media={draft.media[0]} link={draft.link} imported={imported} />
-            {textEditable && <PrePublishChecklist body={draft.body} />}
+            {textEditable && (
+              <PrePublishChecklist
+                body={draft.body}
+                options={{ neverSay, storyBankNumbers }}
+              />
+            )}
             {fullPreview && (
               <FullPreview
                 name={accountName}

@@ -62,6 +62,7 @@ import AppearanceSettings from './AppearanceSettings';
 import AboutSettings from './AboutSettings';
 import AiSettings from './AiSettings';
 import AudienceSettings from './AudienceSettings';
+import VoiceProfileSection from './VoiceProfileSection';
 import NightlyRestoreRow from './NightlyRestore';
 import RestoreCard from './RestoreBackup';
 import { NAV_EVENT, pushUrl, replaceUrl, sectionUrl } from './nav';
@@ -193,6 +194,7 @@ export default function Settings({
           </>
         )}
         {tab === 'members' && <MembersSection workspaceId={wsId} isOwner={isOwner} myId={me.user.id} />}
+        {tab === 'voiceProfile' && <VoiceProfileSection workspaceId={wsId} />}
         {tab === 'security' && (
           <>
             <MfaSection enabled={me.mfa_enabled} onChanged={() => fetchMe().then((m) => m && onMeChange(m))} />

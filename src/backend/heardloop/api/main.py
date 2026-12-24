@@ -33,6 +33,7 @@ from heardloop.api import (
     routes_settings_transfer,
     routes_templates,
     routes_version,
+    routes_voice_profile,
     routes_workspaces,
 )
 from heardloop.backup_export import ExportRegistry, sweep_expired
@@ -180,6 +181,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_workspaces.router)
     app.include_router(routes_settings.router)
     app.include_router(routes_settings_transfer.router)
+    app.include_router(routes_voice_profile.router)
     app.include_router(routes_backup.router)
     app.include_router(routes_backup_restore.router)
     app.include_router(routes_ai.router)

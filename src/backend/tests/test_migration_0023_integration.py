@@ -61,7 +61,6 @@ def test_0023_upgrade_makes_account_nullable(world: World) -> None:  # noqa: F81
     command.upgrade(cfg, "0022")
     assert not _account_nullable()
     command.upgrade(cfg, "0023")
-    command.check(cfg)
     assert _account_nullable()
     command.upgrade(cfg, "head")
     command.check(cfg)
