@@ -204,6 +204,24 @@ export const getVoiceProfile = (id: string) =>
 export const saveVoiceProfile = (id: string, body: VoiceProfileUpdate) =>
   request<VoiceProfile>('PUT', `${ws(id)}/voice-profile`, body);
 
+export type VoiceWizardKey = 'audience' | 'goal' | 'tone' | 'topics' | 'avoid' | 'story';
+export type VoiceWizardAnswers = Record<VoiceWizardKey, string>;
+export interface VoiceWizardDraft {
+  voice: string;
+  audience: string;
+  topics: string[];
+  never_say: string[];
+  story_bank: string[];
+  source: 'ai' | 'answers';
+  warnings?: string[];
+  foreign_words?: string[];
+}
+/** Onboarding wizard (#84): a profile draft to review. Nothing is stored until it is saved with PUT. */
+export const voiceWizardDraft = (
+  id: string,
+  body: { answers: VoiceWizardAnswers; samples: string[]; use_ai: boolean },
+) => request<VoiceWizardDraft>('POST', `${ws(id)}/voice-profile/wizard/draft`, body);
+
 /** The profile as a .zip of Markdown files (no private notes). */
 export const voiceProfileExportUrl = (id: string) => `${ws(id)}/voice-profile/export`;
 

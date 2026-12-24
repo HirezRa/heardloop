@@ -8,17 +8,22 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from heardloop import audit
+from heardloop import audit, voice_wizard
 from heardloop import voice_profile_zip as vzip
-from heardloop.ai_runtime import load_row
+from heardloop.ai_assist import AssistError
+from heardloop.ai_runtime import load_row, resolve_endpoint
 from heardloop.api.deps import Db, WorkspaceAccess, require_client_header, require_permission
+from heardloop.api.routes_posts import _ASSIST_SLOTS, _assist_allowed
 from heardloop.api.schemas import (
     StoryBankAdd,
     VoiceProfileImportPreviewOut,
     VoiceProfileOut,
     VoiceProfileUpdate,
+    VoiceWizardDraftOut,
+    VoiceWizardRequest,
 )
 from heardloop.auth.permissions import Permission, has_permission
+from heardloop.config import get_settings
 from heardloop.timeutil import utcnow
 from heardloop.voice_profile import (
     audit_field_names,
@@ -108,6 +113,39 @@ async def put_voice_profile(
         view_from_row(row),
         can_edit=True,
         ai_is_cloud=await _ai_is_cloud(db),
+    )
+
+
+@router.post("/wizard/draft")
+async def voice_wizard_draft(
+    body: VoiceWizardRequest, access: WriteAccess, request: Request, db: Db
+) -> VoiceWizardDraftOut:
+    """Onboarding wizard (#84): a profile draft to review. Nothing is stored or logged; saving uses PUT."""
+    answers = body.answers.model_dump()
+    draft = voice_wizard.from_answers(answers)
+    if body.use_ai:
+        endpoint = await resolve_endpoint(
+            db, protector=request.app.state.token_protector, settings=get_settings()
+        )
+        if endpoint.ai_configured:
+            if not _assist_allowed(access.principal.user.id, utcnow()):
+                raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
+            try:
+                async with _ASSIST_SLOTS:
+                    draft = await voice_wizard.draft_with_ai(
+                        request.app.state.http, endpoint, answers, body.samples
+                    )
+            except AssistError as exc:
+                raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"ai_failed:{exc.code}") from None
+    return VoiceWizardDraftOut(
+        voice=draft.voice,
+        audience=draft.audience,
+        topics=draft.topics,
+        never_say=draft.never_say,
+        story_bank=draft.story_bank,
+        source="ai" if draft.source == "ai" else "answers",
+        warnings=list(draft.warnings),
+        foreign_words=list(draft.foreign_words),
     )
 
 

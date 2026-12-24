@@ -194,7 +194,7 @@ export default function Settings({
           </>
         )}
         {tab === 'members' && <MembersSection workspaceId={wsId} isOwner={isOwner} myId={me.user.id} />}
-        {tab === 'voiceProfile' && <VoiceProfileSection workspaceId={wsId} />}
+        {tab === 'voiceProfile' && <VoiceProfileSection workspaceId={wsId} aiOn={!!me.ai_assist} />}
         {tab === 'security' && (
           <>
             <MfaSection enabled={me.mfa_enabled} onChanged={() => fetchMe().then((m) => m && onMeChange(m))} />

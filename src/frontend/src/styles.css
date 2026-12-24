@@ -1148,6 +1148,19 @@ details.unmeasured[open] summary { margin-bottom: 12px; }
 .ai-setup .ai-field input,
 .ai-setup .ai-field select { width: 100%; max-width: 100%; box-sizing: border-box; }
 .ai-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Voice-profile wizard (#84) */
+.voice-wizard { display: flex; flex-direction: column; gap: 12px; }
+.voice-wizard-title { margin: 0; }
+.voice-wizard-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.voice-wizard-steps li[aria-current="step"] { color: var(--accent-text); font-weight: 600; }
+.voice-wizard-steps li.done { color: var(--text); }
+.voice-wizard-step-title { margin: 0; font-size: var(--fs-sm); }
+.voice-wizard-step-title:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.voice-wizard-link { display: inline-flex; align-items: center; min-block-size: 44px; color: var(--accent-text); }
+.voice-wizard-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.voice-wizard-nav button, .voice-wizard-open, .voice-wizard .actions button, .voice-wizard-prompt button { min-block-size: 44px; }
+.voice-wizard-prompt { display: flex; flex-direction: column; gap: 8px; }
+.voice-wizard-prompt p { margin: 0; }
 /* Ask before write (#83) */
 .draft-idea-btn { min-block-size: 44px; align-self: flex-start; }
 .draft-idea { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }

@@ -39,7 +39,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 11 | Voice and context profile (#81) | AI | Medium | ✅ |
 | 12 | Export and import the profile as a folder (#82) | AI | Low-Medium | ✅ |
 | 13 | Ask before write (#83) | AI | Medium | ✅ |
-| 14 | Onboarding wizard (#84) | Setup | Medium | 🗓️ |
+| 14 | Onboarding wizard (#84) | Setup | Medium | ✅ |
 | 22 | AI connection check for Ollama (#112) | AI | Medium | ✅ |
 | 23 | External AI providers: OpenRouter, OpenAI, Anthropic (#115) | AI | Medium | ✅ |
 | 15 | "What worked" loop from reports to writing (#90) | Learn | Medium | 🗓️ |
@@ -151,6 +151,9 @@ same cleanup as the assistant. Without AI the button explains how to connect it.
 ### 4.4 Onboarding wizard (#84)
 First-run steps: import the LinkedIn analytics export (exists), answer a short voice questionnaire, paste three
 texts the owner wrote himself (not AI-written), review the profile draft, save. Effort: medium. Depends on 4.1.
+Done (Wave 4): a one-time prompt for editors and owners while the profile is empty; never forced. Progress is kept
+in the browser ("Finish later") and the wizard stays on the profile screen. With AI the draft is written from the
+answers and texts (facts and the story bank only from the answers); without AI the answers become the draft.
 
 ### 4.5 AI connection check for Ollama (#112)
 Classified errors, a Settings status card, and a non-blocking startup check so a bad `AI_BASE_URL` or a missing

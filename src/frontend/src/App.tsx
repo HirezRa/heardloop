@@ -23,6 +23,7 @@ import Icon from './Icon';
 import ScreenBoundary from './ScreenBoundary';
 import { acceptCurrentUrl, confirmDiscard, hasUnsaved, lastAppUrl, pushUrl, replaceUrl, sectionUrl, type NavParams } from './nav';
 import { currentMembership } from './workspace';
+import VoiceWizardPrompt from './VoiceWizardPrompt';
 
 // Screens other than the calendar (the default) load on first use: the first download stays small.
 const Accounts = lazy(() => import('./Accounts'));
@@ -73,7 +74,9 @@ export default function App() {
   function acceptMe(next: Me | null) {
     if (next) {
       applyPrefs(next.ui_prefs);
-      setPrefsKey(JSON.stringify(next.ui_prefs));
+      // The wizard-seen list changes nothing on screen; a remount would close what the prompt just opened.
+      const { voice_wizard_seen: _seen, ...shown } = next.ui_prefs;
+      setPrefsKey(JSON.stringify(shown));
     }
     setMe(next);
   }
@@ -397,6 +400,13 @@ function Shell({ me, onMeChange, onLoggedOut }: { me: Me; onMeChange: (me: Me) =
             </button>
           </div>
         )}
+        <VoiceWizardPrompt
+          me={me}
+          workspaceId={workspace?.workspace_id}
+          role={workspace?.role}
+          onMeChange={onMeChange}
+          onStart={() => void go('settings', { tab: 'voiceProfile' })}
+        />
         {notesOpen && update && (
           <NotesDialog title={t.about.whatsNewTitle(update.latest)} onClose={() => setNotesOpen(false)}>
             {notesAsNodes(update.notes || t.about.noNotes)}

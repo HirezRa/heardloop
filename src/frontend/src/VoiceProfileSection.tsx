@@ -2,6 +2,9 @@ import { FormEvent, useEffect, useId, useState } from 'react';
 import { ApiError, getVoiceProfile, saveVoiceProfile, type VoiceProfile } from './api';
 import { t } from './i18n';
 import VoiceProfileTransfer from './VoiceProfileTransfer';
+import VoiceWizard, { loadProgress } from './VoiceWizard';
+import { hasProgress } from './wizardProgress';
+import { OPEN_WIZARD_EVENT, takeWizardOpen } from './voiceWizardOpen';
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -36,7 +39,7 @@ function csvToList(text: string): string[] {
   return out;
 }
 
-export default function VoiceProfileSection({ workspaceId }: { workspaceId: string }) {
+export default function VoiceProfileSection({ workspaceId, aiOn = false }: { workspaceId: string; aiOn?: boolean }) {
   const [profile, setProfile] = useState<VoiceProfile | null>(null);
   const [voice, setVoice] = useState('');
   const [audience, setAudience] = useState('');
@@ -47,6 +50,8 @@ export default function VoiceProfileSection({ workspaceId }: { workspaceId: stri
   const [shareWhatWorked, setShareWhatWorked] = useState(true);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [resumable, setResumable] = useState(false);
 
   const voiceId = useId();
   const audienceId = useId();
@@ -80,6 +85,16 @@ export default function VoiceProfileSection({ workspaceId }: { workspaceId: stri
     return () => {
       cancelled = true;
     };
+  }, [workspaceId]);
+
+  useEffect(() => {
+    setResumable(hasProgress(loadProgress(workspaceId)));
+    if (takeWizardOpen(workspaceId)) setWizardOpen(true);
+    const onOpen = () => {
+      if (takeWizardOpen(workspaceId)) setWizardOpen(true);
+    };
+    window.addEventListener(OPEN_WIZARD_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_WIZARD_EVENT, onOpen);
   }, [workspaceId]);
 
   async function onSave(e: FormEvent) {
@@ -118,6 +133,30 @@ export default function VoiceProfileSection({ workspaceId }: { workspaceId: stri
         </p>
       )}
       {!canEdit && profile && <p className="muted small">{vp.readOnly}</p>}
+      {canEdit && profile && !wizardOpen && (
+        <div className="actions">
+          <button type="button" className="voice-wizard-open" onClick={() => setWizardOpen(true)}>
+            {resumable ? t.voiceWizard.resume : t.voiceWizard.open}
+          </button>
+        </div>
+      )}
+      {canEdit && profile && wizardOpen && (
+        <VoiceWizard
+          workspaceId={workspaceId}
+          profile={profile}
+          aiOn={aiOn}
+          onSaved={(p) => {
+            fill(p);
+            setWizardOpen(false);
+            setResumable(false);
+            setMsg({ ok: t.voiceWizard.saved });
+          }}
+          onClose={() => {
+            setWizardOpen(false);
+            setResumable(hasProgress(loadProgress(workspaceId)));
+          }}
+        />
+      )}
       {profile?.is_empty && <p className="muted small">{vp.emptyHint}</p>}
       {msg.error && (
         <p className="error" role="alert">
@@ -129,7 +168,7 @@ export default function VoiceProfileSection({ workspaceId }: { workspaceId: stri
           {msg.ok}
         </p>
       )}
-      <form className="form wide" onSubmit={(e) => void onSave(e)}>
+      <form className="form wide" hidden={wizardOpen} onSubmit={(e) => void onSave(e)}>
         <label htmlFor={voiceId}>
           {vp.voice}
           <span className="muted small">{vp.voiceHint}</span>
@@ -229,7 +268,7 @@ export default function VoiceProfileSection({ workspaceId }: { workspaceId: stri
           </div>
         )}
       </form>
-      {profile && <VoiceProfileTransfer workspaceId={workspaceId} canEdit={canEdit} onImported={fill} />}
+      {profile && !wizardOpen && <VoiceProfileTransfer workspaceId={workspaceId} canEdit={canEdit} onImported={fill} />}
     </div>
   );
 }
