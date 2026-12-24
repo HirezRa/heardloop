@@ -442,7 +442,6 @@ class WorkspaceVoiceProfile(Base):
     updated_at: Mapped[datetime] = _ts()
 
 
-
 class Notification(Base):
     """One message for one user. In-app always; e-mail is delivered by the worker (outbox)."""
 
