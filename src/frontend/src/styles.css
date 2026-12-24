@@ -1178,7 +1178,7 @@ details.unmeasured[open] summary { margin-bottom: 12px; }
 .hook-ideas .actions button { min-block-size: 44px; }
 .hook-list, .hook-suggestions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .hook-card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
-.hook-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.hook-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; text-align: start; }
 .hook-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block-start: 4px; }
 .hook-trait { font-size: var(--fs-xs); border: 1px solid var(--border); border-radius: 999px; padding-inline: 8px; }
 .hook-suggestion { border: 1px solid var(--accent-text); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }

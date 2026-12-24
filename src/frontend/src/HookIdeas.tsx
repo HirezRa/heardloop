@@ -28,7 +28,7 @@ function HookCard({ hook }: { hook: Hook }) {
   return (
     <div className="hook-card">
       <p className="hook-text" dir="auto">
-        <bdi>{hook.hook}</bdi>
+        {hook.hook}
       </p>
       <div className="hook-meta">
         <HookResult hook={hook} />
@@ -162,7 +162,7 @@ export default function HookIdeas({
               {suggestions.map((s, i) => (
                 <li key={`${i}-${s.text}`} className="hook-suggestion">
                   <p className="hook-text" dir="auto">
-                    <bdi>{s.text}</bdi>
+                    {s.text}
                   </p>
                   {s.foreign_words.length > 0 && (
                     <p className="ai-warn small">{t.ai.foreignScript(s.foreign_words.join(', '))}</p>
