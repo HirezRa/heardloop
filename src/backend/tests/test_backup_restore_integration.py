@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -440,7 +441,8 @@ def test_older_bundle_is_upgraded(
 
     outcome = restore(client, h, bundle)
     assert outcome["status"] == "done", outcome
-    assert sql("SELECT version_num FROM alembic_version") == [("0023",)]
+    head = ScriptDirectory.from_config(cfg).get_current_head()
+    assert sql("SELECT version_num FROM alembic_version") == [(head,)]
     column = sql(
         "SELECT 1 FROM information_schema.columns"
         " WHERE table_name='notifications' AND column_name='dismissed_at'"
