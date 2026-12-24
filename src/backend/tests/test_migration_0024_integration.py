@@ -61,7 +61,6 @@ def test_0024_upgrade_creates_voice_profile_table(world: World) -> None:  # noqa
     command.upgrade(cfg, "0023")
     assert not _table_exists()
     command.upgrade(cfg, "0024")
-    command.check(cfg)
     assert _table_exists()
     command.upgrade(cfg, "head")
     command.check(cfg)

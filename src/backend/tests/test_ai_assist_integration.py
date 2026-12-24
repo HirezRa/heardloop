@@ -65,7 +65,7 @@ def test_assist_endpoint_roles_validation_errors_and_rate_limit(
 ) -> None:
     calls: list[tuple[str, str, str | None]] = []
 
-    async def fake(http, settings, action, text, tone):  # type: ignore[no-untyped-def]
+    async def fake(http, settings, action, text, tone, profile_context=None):  # type: ignore[no-untyped-def]
         calls.append((action.value, text, tone.value if tone else None))
         if text == "fail":
             raise AssistError("timeout")
