@@ -108,6 +108,8 @@ class UiPrefs(Strict):
     dismissed_update: str | None = None
     # Last workspace the user chose in the switcher; ignored when they left that workspace.
     workspace_id: uuid.UUID | None = None
+    # Workspaces where the voice-profile wizard prompt was already shown (#84): it appears once each.
+    voice_wizard_seen: list[uuid.UUID] = Field(default_factory=list, max_length=50)
 
     @field_validator("accent")
     @classmethod
@@ -609,6 +611,50 @@ class DraftFromIdeaRequest(Strict):
     @classmethod
     def _idea_text(cls, v: str) -> str:
         return _reject_controls(v, allow_newline=True)
+
+
+class VoiceWizardAnswers(Strict):
+    """Onboarding questionnaire (#84). Every answer is optional."""
+
+    audience: str = Field(default="", max_length=1_000)
+    goal: str = Field(default="", max_length=1_000)
+    tone: str = Field(default="", max_length=1_000)
+    topics: str = Field(default="", max_length=1_000)
+    avoid: str = Field(default="", max_length=1_000)
+    story: str = Field(default="", max_length=1_000)
+
+    @field_validator("*")
+    @classmethod
+    def _answer_text(cls, v: str) -> str:
+        return _reject_controls(v, allow_newline=True)
+
+
+class VoiceWizardRequest(Strict):
+    answers: VoiceWizardAnswers = Field(default_factory=VoiceWizardAnswers)
+    samples: list[str] = Field(default_factory=list, max_length=3)
+    use_ai: bool = True
+
+    @field_validator("samples")
+    @classmethod
+    def _samples(cls, items: list[str]) -> list[str]:
+        out: list[str] = []
+        for raw in items:
+            s = _reject_controls(raw, allow_newline=True)
+            if len(s) > POST_MAX_CHARS:
+                raise ValueError("sample too long")
+            out.append(s)
+        return out
+
+
+class VoiceWizardDraftOut(BaseModel):
+    voice: str
+    audience: str
+    topics: list[str]
+    never_say: list[str]
+    story_bank: list[str]
+    source: Literal["ai", "answers"]
+    warnings: list[str] = Field(default_factory=list)
+    foreign_words: list[str] = Field(default_factory=list)
 
 
 class StoryBankAdd(Strict):

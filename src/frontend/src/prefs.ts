@@ -20,6 +20,8 @@ export interface UiPrefs {
   dismissed_update: string | null;
   /** Last workspace chosen in the switcher; ignored when the user left that workspace. */
   workspace_id: string | null;
+  /** Workspaces where the voice-profile wizard prompt was already shown (#84). */
+  voice_wizard_seen?: string[];
 }
 
 export const DEFAULT_PREFS: UiPrefs = {
@@ -31,6 +33,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   accent: '#0a66c2',
   dismissed_update: null,
   workspace_id: null,
+  voice_wizard_seen: [],
 };
 
 export const ACCENTS = ['#0a66c2', '#1a7f37', '#9333ea', '#c2410c', '#be123c', '#0f766e', '#4b5563'] as const;

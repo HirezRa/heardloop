@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three short questions about missing facts; answer, skip a question or write anyway. Answers can be saved to
   the story bank with one click. Questions and the draft are not stored until you create the draft or
   replace the text. Without AI the button explains how to connect it.
+- Onboarding wizard for the voice profile (#84): five steps (analytics import, a short questionnaire, three
+  texts you wrote yourself, review, save). Editors and owners see a one-time prompt while the profile is empty;
+  "Finish later" keeps the progress in this browser and the wizard stays on the profile screen. With AI the
+  draft is written from your answers and texts; without AI your answers become the draft. Private notes and
+  the "what worked" setting are kept; the sample texts are never stored.
 
 ### Changed
 
