@@ -204,6 +204,46 @@ export const getVoiceProfile = (id: string) =>
 export const saveVoiceProfile = (id: string, body: VoiceProfileUpdate) =>
   request<VoiceProfile>('PUT', `${ws(id)}/voice-profile`, body);
 
+/** The profile as a .zip of Markdown files (no private notes). */
+export const voiceProfileExportUrl = (id: string) => `${ws(id)}/voice-profile/export`;
+
+export type ProfileFileKey = 'voice' | 'audience' | 'story_bank' | 'rules';
+export type ProfileImportMode = 'skip' | 'merge' | 'replace';
+
+export interface ProfileImportFile {
+  key: ProfileFileKey;
+  name: string;
+  present: boolean;
+  changed: boolean;
+  diff: { op: 'add' | 'remove' | 'same'; text: string }[];
+}
+
+async function postProfileZip<T>(path: string, file: File): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/zip',
+    'X-Requested-With': 'heardloop',
+  };
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers, body: file });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      ({ detail } = detailOf((await res.json()) as { detail?: unknown }, detail));
+    } catch {
+      /* body was not JSON */
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return (await res.json()) as T;
+}
+
+export const previewVoiceProfileImport = (id: string, file: File) =>
+  postProfileZip<{ files: ProfileImportFile[] }>(`${ws(id)}/voice-profile/import/preview`, file);
+
+export const importVoiceProfile = (id: string, file: File, modes: Record<ProfileFileKey, ProfileImportMode>) =>
+  postProfileZip<VoiceProfile>(`${ws(id)}/voice-profile/import?${new URLSearchParams(modes).toString()}`, file);
+
 /** Owner only. The newest backup as the backup service recorded it: status, time and sizes, nothing else. */
 export interface BackupStatus {
   configured: boolean;

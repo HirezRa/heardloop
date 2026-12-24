@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useId, useState } from 'react';
 import { ApiError, getVoiceProfile, saveVoiceProfile, type VoiceProfile } from './api';
 import { t } from './i18n';
+import VoiceProfileTransfer from './VoiceProfileTransfer';
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -55,20 +56,23 @@ export default function VoiceProfileSection({ workspaceId }: { workspaceId: stri
   const notesId = useId();
   const shareId = useId();
 
+  function fill(p: VoiceProfile) {
+    setProfile(p);
+    setVoice(p.voice);
+    setAudience(p.audience);
+    setStoryBank(listToLines(p.story_bank));
+    setTopics(p.topics.join(', '));
+    setNeverSay(p.never_say.join(', '));
+    setPrivateNotes(p.private_notes);
+    setShareWhatWorked(p.share_what_worked);
+  }
+
   useEffect(() => {
     let cancelled = false;
     setMsg({});
     void getVoiceProfile(workspaceId)
       .then((p) => {
-        if (cancelled) return;
-        setProfile(p);
-        setVoice(p.voice);
-        setAudience(p.audience);
-        setStoryBank(listToLines(p.story_bank));
-        setTopics(p.topics.join(', '));
-        setNeverSay(p.never_say.join(', '));
-        setPrivateNotes(p.private_notes);
-        setShareWhatWorked(p.share_what_worked);
+        if (!cancelled) fill(p);
       })
       .catch((err) => {
         if (!cancelled) setMsg({ error: errorText(err) });
@@ -225,6 +229,7 @@ export default function VoiceProfileSection({ workspaceId }: { workspaceId: stri
           </div>
         )}
       </form>
+      {profile && <VoiceProfileTransfer workspaceId={workspaceId} canEdit={canEdit} onImported={fill} />}
     </div>
   );
 }
