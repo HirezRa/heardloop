@@ -480,6 +480,25 @@ h1, .page-title { font-size: var(--fs-2xl); line-height: var(--lh-heading); font
 .voice-profile label { display: flex; flex-direction: column; gap: 6px; }
 .voice-profile label.row { flex-direction: row; align-items: flex-start; gap: 10px; }
 .voice-profile label > .muted.small { margin-block: -2px 0; }
+.profile-export {
+  display: inline-flex; align-items: center; min-block-size: 44px; padding-inline: 16px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text);
+  text-decoration: none;
+}
+.profile-export:hover { background: var(--hover); }
+.profile-export:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.profile-import-pick { gap: 6px; }
+.profile-import-file { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.profile-import-file legend { padding-inline: 4px; font-weight: 600; }
+.voice-profile label.profile-mode { flex-direction: row; align-items: center; gap: 8px; min-block-size: 44px; }
+.profile-diff {
+  list-style: none; margin: 0; padding: 8px; border-radius: 6px; background: var(--hover);
+  font-size: var(--fs-sm); display: flex; flex-direction: column; gap: 2px;
+}
+.profile-diff li { display: flex; gap: 8px; white-space: pre-wrap; overflow-wrap: anywhere; padding-inline: 4px; border-inline-start: 3px solid transparent; }
+.profile-diff .diff-add { border-inline-start-color: var(--ok); }
+.profile-diff .diff-remove { border-inline-start-color: var(--bad); text-decoration: line-through; }
+.profile-diff .diff-sign { font-weight: 700; flex: none; }
 .idea-capture { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
 .idea-capture-body {
   inline-size: 100%;

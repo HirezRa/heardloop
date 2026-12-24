@@ -1226,6 +1226,23 @@ class VoiceProfileOut(BaseModel):
     updated_at: str | None = None
 
 
+class VoiceProfileDiffLine(BaseModel):
+    op: Literal["add", "remove", "same"]
+    text: str
+
+
+class VoiceProfileImportFile(BaseModel):
+    key: Literal["voice", "audience", "story_bank", "rules"]
+    name: str
+    present: bool
+    changed: bool
+    diff: list[VoiceProfileDiffLine]
+
+
+class VoiceProfileImportPreviewOut(BaseModel):
+    files: list[VoiceProfileImportFile]
+
+
 class VoiceProfileUpdate(Strict):
     voice: str = Field(default="", max_length=10_000)
     audience: str = Field(default="", max_length=10_000)

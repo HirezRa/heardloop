@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and private notes in Settings. Private notes never go to the AI; the rest are sent only with assist
   requests. Editors and owners can edit; viewers read-only. Never-say and story-bank numbers feed the
   pre-publish checklist. Cloud AI shows a leave-machine warning on the profile screen.
+- Export and import the voice profile as a `.zip` of Markdown files (#82): `voice.md`, `audience.md`,
+  `story-bank.md`, `rules.md` and `AGENTS.md`. Import previews a per-file diff, then merges, replaces or
+  keeps each file. Private notes are never exported or changed. Strict limits (1 MB zip, 200 KB per file,
+  10 entries, allowed names only, no folders, links or encrypted entries, zip-bomb ratio guard).
 
 ### Changed
 

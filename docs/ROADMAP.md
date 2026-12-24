@@ -36,8 +36,8 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 8 | Prebuilt images on GHCR (no local build) (#78) | Install | Medium | 🔜 |
 | 9 | Format starter pack (English and Hebrew templates) (#79) | Writing | Low | ✅ |
 | 10 | Pre-publish check (#80) | Writing | Low | ✅ |
-| 11 | Voice and context profile (#81) | AI | Medium | 🗓️ |
-| 12 | Export and import the profile as a folder (#82) | AI | Low-Medium | 🗓️ |
+| 11 | Voice and context profile (#81) | AI | Medium | ✅ |
+| 12 | Export and import the profile as a folder (#82) | AI | Low-Medium | ✅ |
 | 13 | Ask before write (#83) | AI | Medium | 🗓️ |
 | 14 | Onboarding wizard (#84) | Setup | Medium | 🗓️ |
 | 22 | AI connection check for Ollama (#112) | AI | Medium | ✅ |
@@ -137,6 +137,9 @@ Export/import (#82) and the wizard (#84) build on this.
 Export the profile as plain Markdown files (`voice.md`, `audience.md`, `story-bank.md`, `rules.md` and a short
 `AGENTS.md`) and import them back. People can then use the same context with any coding or writing agent on
 their machine and still approve and publish through Heardloop. Effort: low to medium. Depends on 4.1.
+Done (Wave 4): a `.zip` with exactly those five files. Import shows a per-file diff, then merge, replace or
+keep per file; private notes are never exported or changed. Limits: zip 1 MB, file 200 KB, 10 entries, no
+other names, folders, links or encrypted entries, compression ratio at most 100:1.
 
 ### 4.3 Ask before write (#83)
 "Draft from an idea" first returns two or three questions for missing facts (a number, a result, a short story)
