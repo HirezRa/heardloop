@@ -631,3 +631,136 @@ async def assist(
                 "ms": int((time.monotonic() - started) * 1000),
             },
         )
+
+
+# --- Ask before write (#83) ----------------------------------------------------------------------
+
+MAX_QUESTIONS = 3
+MAX_QUESTION_CHARS = 200
+_LIST_MARKER = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s*")
+_HAS_LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
+
+_QUESTIONS_TASK = (
+    "The user's text is an idea for a LinkedIn post. Before anything is written, ask the writer two or "
+    "three short questions about facts the post needs but the idea does not give (for example a number, "
+    "a result, a date or a short real story). Ask only for facts; do not suggest wording. Use the "
+    "language of the idea. Reply with the questions only, one per line, with no numbering and no other "
+    "text. If nothing is missing, reply with nothing."
+)
+_DRAFT_TASK = (
+    "Write a LinkedIn post from the idea. Use only facts from the idea, the writer's answers and the "
+    "writer profile. Where a fact is missing, write around it; never make up numbers, results, names or "
+    "quotes. Keep the language of the idea. " + _OUTPUT_RULES
+)
+
+
+def _fenced_messages(system: str, label: str, content: str) -> list[dict[str, str]]:
+    tag = secrets.token_hex(4)
+    system += f" The {label.lower()} is the text between <<<{tag} and {tag}>>>."
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": f"{label}:\n<<<{tag}\n{content}\n{tag}>>>"},
+    ]
+
+
+def _system(task: str, tone: AssistTone | None, profile_context: str | None) -> str:
+    system = _BASE_RULES + " " + task
+    if tone is not None:
+        system += " " + _TONES[tone]
+    if profile_context:
+        # Private notes must never be passed here (caller responsibility).
+        system += " " + profile_context
+    return system
+
+
+def parse_questions(raw: str) -> list[str]:
+    """At most three short questions, one per line, without list markers or junk."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in strip_thinking(raw).replace("\r", "\n").split("\n"):
+        q = _LIST_MARKER.sub("", _CONTROL_ALL.sub(" ", line))
+        q = _WHITESPACE.sub(" ", q).strip().strip("\"'`*")
+        q = _FENCE_TAG_OPEN.sub("", _FENCE_TAG_CLOSE.sub("", q)).strip()
+        if not q or q.startswith(("<<<", ">>>", "```")) or not _HAS_LETTER.search(q):
+            continue
+        if len(q) > MAX_QUESTION_CHARS:
+            q = q[:MAX_QUESTION_CHARS].rstrip()
+        key = q.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(q)
+        if len(out) == MAX_QUESTIONS:
+            break
+    return out
+
+
+def draft_input(idea: str, answers: list[tuple[str, str]]) -> str:
+    """The idea plus the answered questions, as one block of content for the model."""
+    text = idea.strip()
+    pairs = [(q.strip(), a.strip()) for q, a in answers if a.strip()]
+    if pairs:
+        text += "\n\nWriter's answers:\n" + "\n".join(f"Q: {q}\nA: {a}" for q, a in pairs)
+    return text[: MAX_INPUT_CHARS * 2]
+
+
+async def _run(kind: str, coro: Any, settings: AiSettingsLike) -> str:
+    started = time.monotonic()
+    outcome = "ok"
+    try:
+        return await asyncio.wait_for(coro, timeout=settings.ai_timeout_seconds + 5)
+    except TimeoutError:
+        outcome = "timeout"
+        raise AssistError("timeout") from None
+    except AssistError as exc:
+        outcome = exc.code
+        raise
+    finally:
+        log.info(
+            "AI assist",
+            extra={"action": kind, "outcome": outcome, "ms": int((time.monotonic() - started) * 1000)},
+        )
+
+
+async def ask_questions(
+    http: httpx.AsyncClient,
+    settings: AiSettingsLike,
+    idea: str,
+    *,
+    profile_context: str | None = None,
+) -> list[str]:
+    if not settings.ai_configured:
+        raise AssistError("not_configured")
+    messages = _fenced_messages(
+        _system(_QUESTIONS_TASK, None, profile_context), "Idea", idea[:MAX_INPUT_CHARS]
+    )
+    raw = await _run(
+        "draft_questions",
+        _complete(http, settings, messages, temperature=0.2),
+        settings,
+    )
+    return parse_questions(raw)
+
+
+async def draft_from_idea(
+    http: httpx.AsyncClient,
+    settings: AiSettingsLike,
+    idea: str,
+    answers: list[tuple[str, str]],
+    tone: AssistTone | None = None,
+    *,
+    profile_context: str | None = None,
+) -> AssistResult:
+    if not settings.ai_configured:
+        raise AssistError("not_configured")
+    content = draft_input(idea, answers)
+    messages = _fenced_messages(_system(_DRAFT_TASK, tone, profile_context), "Idea", content)
+    raw = await _run(
+        "draft_from_idea",
+        _complete(http, settings, messages, temperature=0.4),
+        settings,
+    )
+    cleaned = clean_output(raw, content)
+    if not (cleaned.text or "").strip():
+        raise AssistError("empty")
+    return cleaned

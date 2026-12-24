@@ -795,6 +795,19 @@ export const removeAiKey = (body: { mfa_code: string; current_password: string }
 /** Optional AI help on the editor text. Nothing is stored; 503 ai_not_configured when the owner has not set it up. */
 export const aiAssist = (id: string, action: AssistAction, text: string, tone?: AssistTone) =>
   request<AssistResult>('POST', `${posts(id)}/assist`, tone ? { action, text, tone } : { action, text });
+/** Ask before write (#83): 2-3 short questions about facts the idea is missing. Nothing is stored. */
+export const draftQuestions = (id: string, idea: string) =>
+  request<{ questions: string[] }>('POST', `${posts(id)}/draft-questions`, { idea });
+export interface DraftAnswer {
+  question: string;
+  answer: string;
+}
+/** A draft text from the idea and the answered questions; the caller decides where it goes. */
+export const draftFromIdea = (id: string, idea: string, answers: DraftAnswer[]) =>
+  request<AssistResult>('POST', `${posts(id)}/draft-from-idea`, { idea, answers });
+/** Append one item to the workspace story bank (duplicates are ignored). */
+export const addStoryBankItem = (id: string, item: string) =>
+  request<VoiceProfile>('POST', `${ws(id)}/voice-profile/story-bank`, { item });
 export const deletePost = (id: string, postId: string) => request<void>('DELETE', post(id, postId));
 export const postAction = (
   id: string,
