@@ -673,8 +673,8 @@ def _system(task: str, tone: AssistTone | None, profile_context: str | None) -> 
     return system
 
 
-def parse_questions(raw: str) -> list[str]:
-    """At most three short questions, one per line, without list markers or junk."""
+def parse_lines(raw: str, *, limit: int, max_chars: int) -> list[str]:
+    """Up to `limit` distinct short lines, without list markers or junk."""
     out: list[str] = []
     seen: set[str] = set()
     for line in strip_thinking(raw).replace("\r", "\n").split("\n"):
@@ -683,16 +683,21 @@ def parse_questions(raw: str) -> list[str]:
         q = _FENCE_TAG_OPEN.sub("", _FENCE_TAG_CLOSE.sub("", q)).strip()
         if not q or q.startswith(("<<<", ">>>", "```")) or not _HAS_LETTER.search(q):
             continue
-        if len(q) > MAX_QUESTION_CHARS:
-            q = q[:MAX_QUESTION_CHARS].rstrip()
+        if len(q) > max_chars:
+            q = q[:max_chars].rstrip()
         key = q.casefold()
         if key in seen:
             continue
         seen.add(key)
         out.append(q)
-        if len(out) == MAX_QUESTIONS:
+        if len(out) == limit:
             break
     return out
+
+
+def parse_questions(raw: str) -> list[str]:
+    """At most three short questions, one per line, without list markers or junk."""
+    return parse_lines(raw, limit=MAX_QUESTIONS, max_chars=MAX_QUESTION_CHARS)
 
 
 def draft_input(idea: str, answers: list[tuple[str, str]]) -> str:

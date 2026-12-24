@@ -826,6 +826,26 @@ export const draftFromIdea = (id: string, idea: string, answers: DraftAnswer[]) 
 /** Append one item to the workspace story bank (duplicates are ignored). */
 export const addStoryBankItem = (id: string, item: string) =>
   request<VoiceProfile>('POST', `${ws(id)}/voice-profile/story-bank`, { item });
+export type HookTrait = 'question' | 'number' | 'first_person' | 'short' | 'line_break' | 'emoji';
+/** A published opening (#85) with the latest numbers of its post. */
+export interface Hook {
+  post_id: string;
+  hook: string;
+  traits: HookTrait[];
+  published_at: string | null;
+  impressions: number | null;
+  engagement_rate: number | null;
+}
+export const hookLibrary = (id: string, limit = 5) =>
+  request<{ hooks: Hook[]; total: number; measured: number }>('GET', `${ws(id)}/hooks?limit=${limit}`);
+export interface HookSuggestion {
+  text: string;
+  foreign_words: string[];
+  similar: Hook | null;
+}
+/** Three AI openings for the text, each with the closest measured past opening. Nothing is stored. */
+export const suggestHooks = (id: string, text: string) =>
+  request<{ suggestions: HookSuggestion[] }>('POST', `${ws(id)}/hooks/suggest`, { text });
 export const deletePost = (id: string, postId: string) => request<void>('DELETE', post(id, postId));
 export const postAction = (
   id: string,

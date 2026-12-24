@@ -613,6 +613,45 @@ class DraftFromIdeaRequest(Strict):
         return _reject_controls(v, allow_newline=True)
 
 
+HookTrait = Literal["question", "number", "first_person", "short", "line_break", "emoji"]
+
+
+class HookOut(BaseModel):
+    """One published opening (#85) with the latest measurement of its post."""
+
+    post_id: uuid.UUID
+    hook: str
+    traits: list[HookTrait]
+    published_at: datetime | None
+    impressions: int | None
+    engagement_rate: float | None  # engagement / impressions
+
+
+class HookLibraryOut(BaseModel):
+    hooks: list[HookOut]
+    total: int  # published posts with a non-empty opening
+    measured: int  # of those, with impressions
+
+
+class HookSuggestRequest(Strict):
+    text: str = Field(min_length=1, max_length=POST_MAX_CHARS)
+
+    @field_validator("text")
+    @classmethod
+    def _post_text(cls, v: str) -> str:
+        return _reject_controls(v, allow_newline=True)
+
+
+class HookSuggestionOut(BaseModel):
+    text: str
+    foreign_words: list[str]
+    similar: HookOut | None  # the closest past opening with a measurement
+
+
+class HookSuggestOut(BaseModel):
+    suggestions: list[HookSuggestionOut]
+
+
 class VoiceWizardAnswers(Strict):
     """Onboarding questionnaire (#84). Every answer is optional."""
 
