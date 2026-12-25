@@ -42,7 +42,7 @@ These come from [SPEC.md](SPEC.md) and the README and do not change:
 | 14 | Onboarding wizard (#84) | Setup | Medium | ✅ |
 | 22 | AI connection check for Ollama (#112) | AI | Medium | ✅ |
 | 23 | External AI providers: OpenRouter, OpenAI, Anthropic (#115) | AI | Medium | ✅ |
-| 15 | "What worked" loop from reports to writing (#90) | Learn | Medium | 🗓️ |
+| 15 | "What worked" loop from reports to writing (#90) | Learn | Medium | ✅ |
 | 16 | Hook library and variants (#85) | Learn | Medium | ✅ |
 | 17 | Idea backlog (#86) | Planning | Medium | ✅ |
 | 18 | Repurpose a strong post (#87) | Writing | Low-Medium | ✅ |
@@ -172,6 +172,9 @@ Depends on 4.5.
 A short summary per audience and measurement window: top posts, hook traits (number, question, length), media
 type, hour. It is shown in Reports and passed to the assistant as evidence. Shown as "worth testing", never as
 rules: with a handful of posts per audience, patterns are guesses. Effort: medium. Depends on 2.2 and 4.1.
+Done (Wave 4): last 30 or 90 days, measured at the Reports window. A section needs 5 measured posts; a line
+compares at least 2 posts with a trait, media type or 3-hour block against at least 2 without and is shown only
+when it did better. The assistant gets the same lines (no post text) while the profile toggle is on.
 
 ### 5.2 Hook library and variants (#85)
 Keep the opening of every published post with its numbers. A "3 hooks" action suggests openings and shows next

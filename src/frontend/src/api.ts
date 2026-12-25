@@ -1416,3 +1416,31 @@ export const getBestTimes = (id: string, audienceId?: string | null) => {
   if (audienceId) q.set('audience_id', audienceId);
   return request<BestTimes>('GET', `${ws(id)}/reports/best-times?${q}`);
 };
+
+/** One pattern worth testing (#90): `posts` posts with it averaged `avg_engagement_rate` vs `baseline_rate`. */
+export interface WhatWorkedLine {
+  kind: 'trait' | 'media' | 'hour';
+  key: string; // trait key, media kind, or the first local hour of the block
+  posts: number;
+  avg_engagement_rate: number;
+  baseline_rate: number;
+}
+export interface WhatWorkedSection {
+  audience_id: string | null;
+  audience_code: string | null;
+  time_zone: string;
+  posts: number;
+  measured: number;
+  enough: boolean;
+  top_posts: { post_id: string; published_at: string; snippet: string; impressions: number; engagement_rate: number; media_kind: string }[];
+  lines: WhatWorkedLine[];
+}
+export interface WhatWorked {
+  days: number;
+  window_days: number;
+  min_measured: number;
+  hour_block: number;
+  sections: WhatWorkedSection[];
+}
+export const getWhatWorked = (id: string, days: 30 | 90, windowDays: number) =>
+  request<WhatWorked>('GET', `${ws(id)}/reports/what-worked?days=${days}&window_days=${windowDays}`);

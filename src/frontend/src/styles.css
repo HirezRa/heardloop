@@ -1182,6 +1182,15 @@ details.unmeasured[open] summary { margin-bottom: 12px; }
 .hook-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block-start: 4px; }
 .hook-trait { font-size: var(--fs-xs); border: 1px solid var(--border); border-radius: 999px; padding-inline: 8px; }
 .hook-suggestion { border: 1px solid var(--accent-text); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.what-worked-section { border-top: 1px solid var(--border); padding-block: 8px; }
+.what-worked-audience { font-size: var(--fs-sm); margin: 0 0 6px; }
+.what-worked-lines, .what-worked-top { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 6px; }
+.what-worked-lines { list-style: none; padding-inline-start: 0; }
+.what-worked-tag { margin-inline-start: 0; margin-inline-end: 4px; }
+.what-worked-top-title { margin-block: 8px 4px; }
+.what-worked-top button.link { min-block-size: 44px; text-align: start; }
+.what-worked .segmented button { min-block-size: 44px; }
+.what-worked > .row-between { flex-wrap: wrap; gap: 8px; }
 .hook-similar { display: flex; flex-direction: column; gap: 4px; padding-inline-start: 12px; border-inline-start: 2px solid var(--border); }
 .best-times { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 

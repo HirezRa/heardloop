@@ -1009,6 +1009,44 @@ class ReportBucket(BaseModel):
     weekend: bool | None = None  # weekday buckets only: a weekend day for the audience shown
 
 
+class WhatWorkedPost(BaseModel):
+    post_id: uuid.UUID
+    published_at: datetime
+    snippet: str
+    impressions: int
+    engagement_rate: float
+    media_kind: str
+
+
+class WhatWorkedLine(BaseModel):
+    """One pattern worth testing: `posts` posts with it averaged `avg_engagement_rate` vs `baseline_rate`."""
+
+    kind: Literal["trait", "media", "hour"]
+    key: str  # trait key, media kind (none | image | video | link), or the block's first local hour
+    posts: int
+    avg_engagement_rate: float
+    baseline_rate: float
+
+
+class WhatWorkedSection(BaseModel):
+    audience_id: uuid.UUID | None
+    audience_code: str | None
+    time_zone: str
+    posts: int  # published in the period
+    measured: int  # with impressions
+    enough: bool  # measured >= min_measured; otherwise show "not enough data yet"
+    top_posts: list[WhatWorkedPost]
+    lines: list[WhatWorkedLine]
+
+
+class WhatWorkedOut(BaseModel):
+    days: int
+    window_days: int
+    min_measured: int
+    hour_block: int
+    sections: list[WhatWorkedSection]
+
+
 class BestTimeSlot(BaseModel):
     weekday: int  # 0 = Monday, in `BestTimesOut.time_zone`
     hour: int  # 0-23, in `BestTimesOut.time_zone`
