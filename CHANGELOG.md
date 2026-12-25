@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   openings are extracted without AI and kept with the post. With AI, "3 hooks" suggests three openings for the
   current text; each shows the closest past opening and how it did, and "Use this opening" replaces only the
   first sentence.
+- "What worked" in Reports (#90): per audience, for posts published in the last 30 or 90 days, the top posts
+  by engagement rate and patterns in opening traits, media type and 3-hour publish blocks (audience time).
+  Computed from your own numbers, no AI. A section needs at least 5 measured posts, otherwise it says "not
+  enough data yet"; every line is labelled "worth testing". The same lines (numbers and trait names, never
+  post text) are passed to the writing assistant unless "Send what worked insights" is off in the profile.
 
 ### Changed
 

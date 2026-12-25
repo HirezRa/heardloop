@@ -22,7 +22,8 @@
     "test:ideas": "node --experimental-strip-types ./src/ideas.test.mjs",
     "test:draft-idea": "node --experimental-strip-types ./src/draftIdea.test.mjs",
     "test:voice-wizard": "node --experimental-strip-types ./src/voiceWizard.test.mjs",
-    "test:hooks": "node --experimental-strip-types ./src/hookText.test.mjs"
+    "test:hooks": "node --experimental-strip-types ./src/hookText.test.mjs",
+    "test:what-worked": "node --experimental-strip-types ./src/whatWorkedText.test.mjs"
   },
   "dependencies": {
     "qrcode": "1.5.4",

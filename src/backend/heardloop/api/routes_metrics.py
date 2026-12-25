@@ -25,7 +25,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from heardloop import analytics_import, audit
+from heardloop import analytics_import, audit, what_worked
 from heardloop.api.deps import Db, WorkspaceAccess, client_ip, require_client_header, require_permission
 from heardloop.api.schemas import (
     METRIC_FIELDS,
@@ -41,11 +41,16 @@ from heardloop.api.schemas import (
     ReportPost,
     ReportTimeGroup,
     TopFieldsOut,
+    WhatWorkedLine,
+    WhatWorkedOut,
+    WhatWorkedPost,
+    WhatWorkedSection,
 )
 from heardloop.audiences import AudienceMap, weekend_for_zone
 from heardloop.auth.permissions import Permission
 from heardloop.domain.workflow import PostStatus
 from heardloop.formdata import parse_multipart
+from heardloop.hooks import extract_hook, hook_traits
 from heardloop.linkedin.post_link import KINDS as POST_LINK_KINDS
 from heardloop.linkedin.post_link import PostLink, PostLinkError, parse_post_link
 from heardloop.models import (
@@ -976,6 +981,103 @@ async def best_times(
         measured=len(posts),
         min_posts=BEST_TIME_MIN_POSTS,
         slots=ranked,
+    )
+
+
+WHAT_WORKED_DAYS = (30, 90)
+
+
+async def what_worked_sections(
+    db: Db, workspace_id: uuid.UUID, days: int, window_days: int = WINDOW_DEFAULT_DAYS
+) -> list[what_worked.Section]:
+    """Per-audience 'what worked' for posts published in the last `days` days (read-only, no AI)."""
+    tz = await _workspace_zone(db, workspace_id)
+    audiences = await AudienceMap.load(db, workspace_id, tz)
+    end = datetime.now(tz).date()
+    _, _, lo, hi = _range(end - timedelta(days=days - 1), end, tz)
+    posts = await _report_posts(db, workspace_id, lo, hi, audiences, window_days)
+    measured_ids = [p.post_id for p in posts if p.impressions and p.engagement_rate is not None]
+    bodies: dict[uuid.UUID, str] = {}
+    if measured_ids:
+        bodies = dict(
+            (
+                await db.execute(
+                    select(Post.id, PostVersion.body)
+                    .join(PostVersion, PostVersion.id == Post.current_version_id)
+                    .where(Post.id.in_(measured_ids))
+                )
+            ).all()
+        )
+    sections: dict[str, what_worked.Section] = {}
+    for p in posts:
+        key = str(p.audience_id) if p.audience_id else "none"
+        section = sections.get(key)
+        if section is None:
+            section = sections[key] = what_worked.Section(
+                audience_id=p.audience_id, audience_code=p.audience_code, time_zone=p.time_zone, posts=0
+            )
+        section.posts += 1
+        if p.impressions and p.engagement_rate is not None:
+            section.measured.append(
+                what_worked.Measured(
+                    post_id=p.post_id,
+                    published_at=p.published_at,
+                    snippet=p.snippet,
+                    impressions=p.impressions,
+                    engagement_rate=p.engagement_rate,
+                    media_kind=p.media_kind,
+                    local_hour=p.local_hour,
+                    traits=tuple(hook_traits(extract_hook(bodies.get(p.post_id)))),
+                )
+            )
+    rank = {str(aid): i for i, aid in enumerate(audiences.by_id)}
+    ordered = sorted(sections, key=lambda k: rank.get(k, len(rank)))
+    return [what_worked.summarize(sections[k]) for k in ordered]
+
+
+@router.get("/reports/what-worked")
+async def report_what_worked(
+    access: ReadAccess,
+    db: Db,
+    days: Annotated[int, Query()] = 90,
+    window_days: WindowDays = WINDOW_DEFAULT_DAYS,
+) -> WhatWorkedOut:
+    """Patterns worth testing per audience, from the workspace's own numbers (no AI, no outside data).
+
+    `days` is 30 or 90. A section lists top posts and lines only with `min_measured` measured posts; a line
+    compares at least two posts with a trait, media type or hour block against at least two without.
+    """
+    if days not in WHAT_WORKED_DAYS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_days")
+    sections = await what_worked_sections(db, access.workspace_id, days, window_days)
+    return WhatWorkedOut(
+        days=days,
+        window_days=window_days,
+        min_measured=what_worked.MIN_MEASURED,
+        hour_block=what_worked.HOUR_BLOCK,
+        sections=[
+            WhatWorkedSection(
+                audience_id=s.audience_id,
+                audience_code=s.audience_code,
+                time_zone=s.time_zone,
+                posts=s.posts,
+                measured=len(s.measured),
+                enough=s.enough,
+                top_posts=[
+                    WhatWorkedPost(
+                        post_id=m.post_id,
+                        published_at=m.published_at,
+                        snippet=m.snippet,
+                        impressions=m.impressions,
+                        engagement_rate=m.engagement_rate,
+                        media_kind=m.media_kind,
+                    )
+                    for m in s.top
+                ],
+                lines=[WhatWorkedLine(**dataclasses.asdict(line)) for line in s.lines],
+            )
+            for s in sections
+        ],
     )
 
 

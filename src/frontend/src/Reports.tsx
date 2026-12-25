@@ -25,6 +25,7 @@ import { CreateFromExport, importErrorText } from './ImportExport';
 import { barTooFew, bucketMetric, type ReportBarMetric } from './reportBars';
 import { truncateCodePoints } from './textCut';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
+import WhatWorked from './WhatWorked';
 import { currentMembership } from './workspace';
 
 /** One file of a bulk import. `needs_post`: the post is not in Heardloop; waiting for the user's decision. */
@@ -759,6 +760,8 @@ export default function Reports({ me, onOpenPost }: { me: Me; onOpenPost: (postI
               </div>
             )}
           </section>
+
+          <WhatWorked workspaceId={wsId} windowDays={windowDays} reloadKey={reloadKey} onOpenPost={onOpenPost} />
 
           {/* Everything below follows the bar metric chosen here. */}
           <div className="report-metric-switch" role="group" aria-label={t.reports.barMetric}>

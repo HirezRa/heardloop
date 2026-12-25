@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from heardloop import audit
 from heardloop.ai_assist import AssistAction, AssistError, ask_questions, assist, draft_from_idea
 from heardloop.ai_runtime import AiEndpoint, resolve_endpoint
+from heardloop.api.ai_context import assistant_context
 from heardloop.api.deps import Db, WorkspaceAccess, client_ip, require_client_header, require_permission
 from heardloop.api.post_approval import version_approved
 from heardloop.api.routes_media import media_url
@@ -64,7 +65,6 @@ from heardloop.models import (
 )
 from heardloop.notify import members_with_roles, notify, post_author
 from heardloop.timeutil import utcnow
-from heardloop.voice_profile import format_ai_context, load_profile, view_from_row
 
 router = APIRouter(
     prefix="/api/v1/workspaces/{workspace_id}/posts",
@@ -405,7 +405,7 @@ async def ai_assist(body: AssistRequest, access: WriteAccess, request: Request, 
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "ai_not_configured")
     if not _assist_allowed(access.principal.user.id, utcnow()):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
-    profile_ctx = format_ai_context(view_from_row(await load_profile(db, access.workspace_id)))
+    profile_ctx = await assistant_context(db, access.workspace_id)
     try:
         async with _ASSIST_SLOTS:
             result = await assist(
@@ -434,7 +434,7 @@ async def _ai_gate(access: WorkspaceAccess, request: Request, db: Db) -> tuple[A
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "ai_not_configured")
     if not _assist_allowed(access.principal.user.id, utcnow()):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
-    profile_ctx = format_ai_context(view_from_row(await load_profile(db, access.workspace_id)))
+    profile_ctx = await assistant_context(db, access.workspace_id)
     return endpoint, profile_ctx
 
 
@@ -759,7 +759,7 @@ async def repurpose_post(
         if not _assist_allowed(access.principal.user.id, utcnow()):
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_requests")
         action = _REPURPOSE_ACTIONS[body.mode]
-        profile_ctx = format_ai_context(view_from_row(await load_profile(db, access.workspace_id)))
+        profile_ctx = await assistant_context(db, access.workspace_id)
         try:
             async with _ASSIST_SLOTS:
                 result = await assist(
