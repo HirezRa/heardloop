@@ -11,7 +11,7 @@ dependencies = [
     "alembic==1.20.1",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",
-    "cryptography==50.0.2",
+    "cryptography==51.0.1",
     "argon2-cffi==25.1.0",
     "tzdata==2026.6",  # IANA time zones for zoneinfo; slim images have no system tz database
     "httpx==0.29.0",  # LinkedIn API client
