@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-25
+
+Voice and learning wave: voice profile and its export, ask before write, onboarding wizard, hook
+library, and "what worked" in Reports.
+
 ### Added
 
 - Voice and context profile per workspace (#81): voice, audience, story bank, topics, never-say words,
