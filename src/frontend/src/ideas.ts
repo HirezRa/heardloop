@@ -2,30 +2,15 @@
  * Idea backlog helpers (prompt 56). Pure logic for tests and the Posts / Ideas UI.
  */
 
-import type { Post, PostStatus } from './api';
+import type { Post } from './api';
 
 export type PostsView = 'editor' | 'list' | 'ideas';
-
-/** Counts for the Posts / Ideas tabs. Posts exclude ideas. */
-export function postTabCounts(items: { status: PostStatus }[]): { posts: number; ideas: number } {
-  let posts = 0;
-  let ideas = 0;
-  for (const p of items) {
-    if (p.status === 'idea') ideas += 1;
-    else posts += 1;
-  }
-  return { posts, ideas };
-}
 
 export function ideaItems(items: Post[]): Post[] {
   return items
     .filter((p) => p.status === 'idea')
     .slice()
     .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
-}
-
-export function nonIdeaItems(items: Post[]): Post[] {
-  return items.filter((p) => p.status !== 'idea');
 }
 
 /** Body for POST /posts when capturing an idea (no account/media/link). */

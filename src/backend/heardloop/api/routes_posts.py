@@ -1,15 +1,18 @@
 """Posts: drafts, versions, approval, scheduling and publish-now (FR-08, FR-10, FR-14, FR-17, FR-18)."""
 
 import asyncio
+import base64
 import re
 import uuid
 from collections import deque
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import delete, func, select, update
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from heardloop import audit
@@ -31,6 +34,7 @@ from heardloop.api.schemas import (
     LinkPreviewOut,
     LinkPreviewRequest,
     MediaRef,
+    PostCountsOut,
     PostCreate,
     PostOut,
     PostUpdate,
@@ -110,31 +114,87 @@ def _linkedin_url(urn: str | None) -> str | None:
     return f"https://www.linkedin.com/feed/update/{urn}/" if urn else None
 
 
-async def _out(db: Db, post: Post) -> PostOut:
-    version = await db.get(PostVersion, post.current_version_id) if post.current_version_id else None
+@dataclass(frozen=True, slots=True)
+class _PostData:
+    """Everything `PostOut` needs besides the post rows, loaded once for a whole page."""
+
+    versions: dict[uuid.UUID, PostVersion]
+    mimes: dict[uuid.UUID, str]
+    accounts: dict[uuid.UUID, LinkedInAccount]
+    campaign_audiences: dict[uuid.UUID, uuid.UUID | None]
+    version_counts: dict[uuid.UUID, int]
+    reviews: dict[uuid.UUID, str | None]  # latest rejection comment per post
+
+
+async def _load_post_data(db: Db, posts: Sequence[Post]) -> _PostData:
+    post_ids = [p.id for p in posts]
+    version_ids = {p.current_version_id for p in posts if p.current_version_id}
+    account_ids = {p.account_id for p in posts if p.account_id}
+    campaign_ids = {p.campaign_id for p in posts if p.audience_id is None and p.campaign_id is not None}
+
+    versions: dict[uuid.UUID, PostVersion] = {}
+    if version_ids:
+        rows = await db.execute(select(PostVersion).where(PostVersion.id.in_(version_ids)))
+        versions = {v.id: v for v in rows.scalars()}
+    media_ids = {m for v in versions.values() for m in (v.media_ids or [])}
     mimes: dict[uuid.UUID, str] = {}
-    if version and version.media_ids:
-        rows = await db.execute(
-            select(MediaAsset.id, MediaAsset.mime_type).where(MediaAsset.id.in_(list(version.media_ids)))
+    if media_ids:
+        rows_m = await db.execute(
+            select(MediaAsset.id, MediaAsset.mime_type).where(MediaAsset.id.in_(media_ids))
         )
-        mimes = dict(rows.all())
-    account = await db.get(LinkedInAccount, post.account_id) if post.account_id else None
+        mimes = dict(rows_m.all())
+    accounts: dict[uuid.UUID, LinkedInAccount] = {}
+    if account_ids:
+        rows_a = await db.execute(select(LinkedInAccount).where(LinkedInAccount.id.in_(account_ids)))
+        accounts = {a.id: a for a in rows_a.scalars()}
+    campaign_audiences: dict[uuid.UUID, uuid.UUID | None] = {}
+    if campaign_ids:
+        rows_c = await db.execute(
+            select(Campaign.id, Campaign.audience_id).where(Campaign.id.in_(campaign_ids))
+        )
+        campaign_audiences = dict(rows_c.all())
+    rows_n = await db.execute(
+        select(PostVersion.post_id, func.count())
+        .where(PostVersion.post_id.in_(post_ids))
+        .group_by(PostVersion.post_id)
+    )
+    version_counts = dict(rows_n.all())
+    ranked = (
+        select(
+            Approval.post_id,
+            Approval.comment,
+            func.row_number()
+            .over(partition_by=Approval.post_id, order_by=Approval.decided_at.desc())
+            .label("rank"),
+        )
+        .where(Approval.post_id.in_(post_ids), Approval.decision == ApprovalDecision.REJECTED)
+        .subquery()
+    )
+    rows_r = await db.execute(select(ranked.c.post_id, ranked.c.comment).where(ranked.c.rank == 1))
+    reviews = dict(rows_r.all())
+    return _PostData(versions, mimes, accounts, campaign_audiences, version_counts, reviews)
+
+
+async def _out_many(db: Db, posts: Sequence[Post]) -> list[PostOut]:
+    if not posts:
+        return []
+    data = await _load_post_data(db, posts)
+    return [_build_out(p, data) for p in posts]
+
+
+async def _out(db: Db, post: Post) -> PostOut:
+    return (await _out_many(db, [post]))[0]
+
+
+def _build_out(post: Post, data: _PostData) -> PostOut:
+    version = data.versions.get(post.current_version_id) if post.current_version_id else None
+    mimes = data.mimes
+    account = data.accounts.get(post.account_id) if post.account_id else None
     effective_audience = post.audience_id
     if effective_audience is None and post.campaign_id is not None:
-        effective_audience = (
-            await db.execute(select(Campaign.audience_id).where(Campaign.id == post.campaign_id))
-        ).scalar_one_or_none()
-    count = (
-        await db.execute(select(func.count()).select_from(PostVersion).where(PostVersion.post_id == post.id))
-    ).scalar_one()
-    review = (
-        await db.execute(
-            select(Approval.comment)
-            .where(Approval.post_id == post.id, Approval.decision == ApprovalDecision.REJECTED)
-            .order_by(Approval.decided_at.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
+        effective_audience = data.campaign_audiences.get(post.campaign_id)
+    count = data.version_counts.get(post.id, 0)
+    review = data.reviews.get(post.id)
     return PostOut(
         id=post.id,
         status=post.status.value,
@@ -271,23 +331,112 @@ def _record(
     )
 
 
+NEXT_CURSOR_HEADER = "X-Next-Cursor"
+MAX_SEARCH_CHARS = 200
+_LIKE_ESCAPE = "\\"
+_SEARCH_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+SearchQuery = Annotated[str | None, Query(max_length=MAX_SEARCH_CHARS)]
+
+
+def _like_literal(value: str) -> str:
+    """`value` as a literal inside a LIKE pattern that uses `_LIKE_ESCAPE`."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _list_filters(
+    workspace_id: uuid.UUID, campaign_id: uuid.UUID | None, q: str | None, exclude_ideas: bool
+) -> list[ColumnElement[bool]]:
+    """The filters shared by the post list and its counts (everything but status)."""
+    filters: list[ColumnElement[bool]] = [Post.workspace_id == workspace_id]
+    if campaign_id is not None:
+        filters.append(Post.campaign_id == campaign_id)
+    if exclude_ideas:
+        filters.append(Post.status != PostStatus.IDEA)
+    if q is not None:
+        if _SEARCH_CONTROL.search(q):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_search")
+        needle = q.strip()
+        if needle:
+            pattern = f"%{_like_literal(needle)}%"
+            filters.append(
+                select(PostVersion.id)
+                .where(
+                    PostVersion.id == Post.current_version_id,
+                    PostVersion.body.ilike(pattern, escape=_LIKE_ESCAPE),
+                )
+                .exists()
+            )
+    return filters
+
+
+def _encode_cursor(post: Post) -> str:
+    raw = f"{post.updated_at.isoformat()}|{post.id}"
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
+        when_text, id_text = raw.split("|")
+        when = datetime.fromisoformat(when_text)
+        if when.tzinfo is None:
+            raise ValueError("naive cursor")
+        return when.astimezone(UTC), uuid.UUID(id_text)
+    except (ValueError, OverflowError):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_cursor") from None
+
+
 @router.get("")
 async def list_posts(
     access: ReadAccess,
     db: Db,
+    response: Response,
     status_filter: Annotated[PostStatus | None, Query(alias="status")] = None,
     campaign_id: Annotated[uuid.UUID | None, Query()] = None,
     order: Annotated[Literal["newest", "oldest"], Query()] = "newest",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    q: SearchQuery = None,
+    exclude_ideas: Annotated[bool, Query()] = False,
+    cursor: Annotated[str | None, Query(max_length=200)] = None,
 ) -> list[PostOut]:
-    stmt = select(Post).where(Post.workspace_id == access.workspace_id)
+    """One page of posts. When more follow, the `X-Next-Cursor` header holds the `cursor` for the next page.
+
+    `q` matches the current version's text, case-insensitively and literally.
+    """
+    stmt = select(Post).where(*_list_filters(access.workspace_id, campaign_id, q, exclude_ideas))
     if status_filter is not None:
         stmt = stmt.where(Post.status == status_filter)
-    if campaign_id is not None:
-        stmt = stmt.where(Post.campaign_id == campaign_id)
+    if cursor is not None:
+        when, last_id = _decode_cursor(cursor)
+        later = Post.updated_at > when if order == "oldest" else Post.updated_at < when
+        stmt = stmt.where(or_(later, and_(Post.updated_at == when, Post.id > last_id)))
     sort = Post.updated_at.asc() if order == "oldest" else Post.updated_at.desc()
-    stmt = stmt.order_by(sort, Post.id).limit(limit)
-    return [await _out(db, p) for p in (await db.execute(stmt)).scalars()]
+    rows = list((await db.execute(stmt.order_by(sort, Post.id).limit(limit + 1))).scalars())
+    if len(rows) > limit:
+        rows = rows[:limit]
+        response.headers[NEXT_CURSOR_HEADER] = _encode_cursor(rows[-1])
+    return await _out_many(db, rows)
+
+
+@router.get("/counts")
+async def count_posts(
+    access: ReadAccess,
+    db: Db,
+    campaign_id: Annotated[uuid.UUID | None, Query()] = None,
+    q: SearchQuery = None,
+    exclude_ideas: Annotated[bool, Query()] = False,
+) -> PostCountsOut:
+    """How many posts match the list filters, per status."""
+    rows = await db.execute(
+        select(Post.status, func.count())
+        .where(*_list_filters(access.workspace_id, campaign_id, q, exclude_ideas))
+        .group_by(Post.status)
+    )
+    counts = {s.value: 0 for s in PostStatus}
+    for post_status, n in rows.all():
+        counts[post_status.value] = n
+    return PostCountsOut(counts=counts, total=sum(counts.values()))
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -915,6 +1064,13 @@ async def _schedule(post: Post, when: datetime, access: WorkspaceAccess, db: Db)
             .where(PublishAttempt.post_id == post.id, PublishAttempt.finished_at.is_(None))
             .values(finished_at=now, error_code="abandoned_by_user")
         )
+    # The status alone is not proof: the current version needs an approval decision.
+    if (
+        post.status == PostStatus.APPROVED
+        and await _require_approval(db, access.workspace_id)
+        and not await version_approved(db, post)
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, "approval_required")
     _move(
         post, PostStatus.SCHEDULED, require_approval=await _require_approval(db, access.workspace_id), now=now
     )
@@ -972,9 +1128,18 @@ async def publish_now(post_id: uuid.UUID, access: WriteAccess, request: Request,
 async def unschedule(post_id: uuid.UUID, access: WriteAccess, request: Request, db: Db) -> PostOut:
     post = await _locked_post(db, access, post_id)
     needs_approval = await _require_approval(db, access.workspace_id)
+    to = PostStatus.APPROVED if needs_approval else PostStatus.DRAFT
+    # Approval may have been turned on after scheduling: without a decision the post goes back to draft.
+    # Other statuses keep their old target, so transitions that were refused stay refused.
+    if (
+        needs_approval
+        and post.status in (PostStatus.SCHEDULED, PostStatus.PENDING_APPROVAL)
+        and not await version_approved(db, post)
+    ):
+        to = PostStatus.DRAFT
     _move(
         post,
-        PostStatus.APPROVED if needs_approval else PostStatus.DRAFT,
+        to,
         require_approval=needs_approval,
         now=utcnow(),
     )

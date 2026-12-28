@@ -4,6 +4,7 @@ Example: TEST_DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/heardlo
 Never point this at a database with real data - it drops and recreates all tables.
 """
 
+import asyncio
 import base64
 import os
 import uuid
@@ -26,6 +27,7 @@ from heardloop.models import (
     Notification,
     Post,
     PostVersion,
+    PublishAttempt,
     User,
     Workspace,
     WorkspaceRole,
@@ -74,7 +76,8 @@ async def _scheduled_post(
     link: tuple[str, str, str | None] | None = None,
 ) -> uuid.UUID:
     async with factory() as s:
-        ws = Workspace(name="Test", time_zone="Asia/Jerusalem", created_at=NOW)
+        # Scheduled straight from draft below, so this workspace does not require approval.
+        ws = Workspace(name="Test", time_zone="Asia/Jerusalem", require_approval=False, created_at=NOW)
         author = User(email=f"{uuid.uuid4().hex}@example.com", display_name="Author", created_at=NOW)
         s.add_all([ws, author])
         await s.flush()
@@ -142,6 +145,66 @@ async def test_due_post_is_published_once(factory: async_sessionmaker[AsyncSessi
     assert post.status is PostStatus.PUBLISHED
     assert post.linkedin_post_urn == "urn:li:share:1"
     assert publisher.calls == 1
+
+
+async def test_one_cycle_handles_at_most_five_posts(factory: async_sessionmaker[AsyncSession]) -> None:
+    for i in range(7):
+        await _scheduled_post(factory, NOW - timedelta(minutes=10 - i))
+    publisher = FakePublisher(*(PublishResult.published(f"urn:li:share:{i}") for i in range(7)))
+    assert await run_once(factory, publisher, lambda: NOW) == 5
+    assert await run_once(factory, publisher, lambda: NOW) == 2
+    assert publisher.calls == 7
+
+
+async def test_two_workers_never_share_a_post(factory: async_sessionmaker[AsyncSession]) -> None:
+    # More posts than one cycle, each publish slow but inside the lease.
+    ids = [await _scheduled_post(factory, NOW - timedelta(minutes=10 - i)) for i in range(7)]
+    now = [NOW]
+
+    def clock() -> datetime:
+        return now[0]
+
+    sent: list[uuid.UUID] = []
+    second_started = asyncio.Event()
+    release_second = asyncio.Event()
+    second: list[asyncio.Task[int]] = []
+
+    class SlowPublisher:
+        def __init__(self, name: str) -> None:
+            self.name = name
+            self.calls = 0
+
+        async def publish(self, request: PublishRequest) -> PublishResult:
+            self.calls += 1
+            sent.append(request.post_id)
+            if self.name == "first" and self.calls == 1:
+                now[0] += timedelta(minutes=3)
+            elif self.name == "first" and self.calls == 2:
+                # Past the first claim's lease: the other worker wakes up meanwhile.
+                now[0] += timedelta(minutes=3)
+                second.append(asyncio.create_task(run_once(factory, SlowPublisher("second"), clock)))
+                await second_started.wait()
+            elif self.name == "first":
+                release_second.set()
+            elif self.calls == 1:
+                second_started.set()
+                await release_second.wait()
+            return PublishResult.published(f"urn:li:share:{request.post_id.hex}")
+
+    async def both() -> tuple[int, int]:
+        first = await run_once(factory, SlowPublisher("first"), clock)
+        release_second.set()
+        return first, await second[0]
+
+    handled = await asyncio.wait_for(both(), timeout=30)
+
+    async with factory() as s:
+        errors = list((await s.execute(select(PublishAttempt.error_code))).scalars())
+    assert "unknown_outcome" not in errors
+    assert sorted(sent) == sorted(ids)
+    assert sum(handled) == len(ids) and all(handled)
+    for post_id in ids:
+        assert (await _status(factory, post_id)).status is PostStatus.PUBLISHED
 
 
 async def test_transient_errors_retry_then_fail(factory: async_sessionmaker[AsyncSession]) -> None:

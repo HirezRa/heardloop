@@ -1584,10 +1584,16 @@ const en = {
     reload: 'Reload',
     showAll: (n: number) => `Show all (${n})`,
     showLess: 'Show fewer',
+    loadMore: 'Load more',
+    loadedOf: (loaded: number, total: number) => `Loaded ${loaded} of ${total}`,
   },
   // Publish failure reasons (codes from the worker). Keep in sync with publishErrors.ts / KNOWN_CODES.
   publishErrors: {
     no_content: { message: 'The post has no text to publish.', whatToDo: 'Add text and schedule the post again.' },
+    approval_required: {
+      message: 'This version was not approved, and this workspace requires approval before publishing.',
+      whatToDo: 'Edit the post, submit it for approval, and schedule it again once it is approved.',
+    },
     account_not_connected: {
       message: 'No LinkedIn account connected for this post.',
       whatToDo: 'Connect or reconnect the account in Accounts.',
@@ -3241,9 +3247,15 @@ const he: Strings = {
     reload: 'רענון',
     showAll: (n: number) => `הצגת הכל (${n})`,
     showLess: 'הצגת פחות',
+    loadMore: 'טעינת עוד',
+    loadedOf: (loaded: number, total: number) => `נטענו ${loaded} מתוך ${total}`,
   },
   publishErrors: {
     no_content: { message: 'לפוסט אין טקסט לפרסום.', whatToDo: 'הוסף טקסט וקבע מועד פרסום מחדש.' },
+    approval_required: {
+      message: 'הגרסה הזו לא אושרה, וב-workspace הזה נדרש אישור לפני פרסום.',
+      whatToDo: 'ערוך את הפוסט, שלח אותו לאישור ותזמן אותו מחדש אחרי שיאושר.',
+    },
     account_not_connected: {
       message: 'אין חשבון לינקדאין מחובר לפוסט הזה.',
       whatToDo: 'חבר או חבר מחדש את החשבון במסך חשבונות.',

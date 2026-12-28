@@ -748,6 +748,13 @@ class PostOut(BaseModel):
     updated_at: datetime
 
 
+class PostCountsOut(BaseModel):
+    """Posts per status for the list filters; every status is present."""
+
+    counts: dict[str, int]
+    total: int
+
+
 class RepurposeOut(BaseModel):
     post: PostOut
     warnings: list[str] = Field(default_factory=list)

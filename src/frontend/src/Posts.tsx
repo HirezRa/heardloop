@@ -9,7 +9,8 @@ import {
   listAccounts,
   listAudiences,
   listCampaigns,
-  listPosts,
+  countPosts,
+  POST_SEARCH_MAX,
   listPostVersions,
   listTemplates,
   getBestTimes,
@@ -57,12 +58,15 @@ import Icon from './Icon';
 import { truncateCodePoints } from './textCut';
 import { askConfirm, askText } from './dialogs';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
+import LoadMore from './LoadMore';
+import { groupTotals, searchTerm, tabCountsOf, type StatusCounts } from './postPages';
+import { usePostPages } from './usePostPages';
 import PrePublishChecklist from './PrePublishChecklist';
 import { SEE_MORE_AT } from './prePublish';
 import IdeasTab from './IdeasTab';
 import DraftFromIdea from './DraftFromIdea';
 import HookIdeas from './HookIdeas';
-import { isIdeaDirty, nonIdeaItems, postTabCounts, type PostsView } from './ideas';
+import { isIdeaDirty, type PostsView } from './ideas';
 import { currentMembership } from './workspace';
 
 const MAX_CHARS = 3000;
@@ -587,7 +591,8 @@ export default function Posts({
   const canWrite = role === 'owner' || role === 'editor' || role === 'approver';
   const canApprove = role === 'owner' || role === 'approver';
 
-  const [items, setItems] = useState<Post[]>([]);
+  const [counts, setCounts] = useState<StatusCounts | null>(null);
+  const [matchCounts, setMatchCounts] = useState<StatusCounts | null>(null);
   const [accounts, setAccounts] = useState<LinkedInAccount[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [newCampaignId, setNewCampaignId] = useState('');
@@ -609,9 +614,8 @@ export default function Posts({
   const [scheduleQuickPicks, setScheduleQuickPicks] = useState<string[]>([...COMMON_TIMES]);
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
   const [busy, setBusy] = useState(false);
-  // "No posts yet" only after the server answered; before that the list is unknown, not empty.
-  const [listState, setListState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<PostStatus | ''>('');
   // Editor / posts list / ideas. All stay mounted so a draft survives switching tabs.
   // Address: ?post=<id>, ?tab=new, ?tab=ideas, else the posts list.
@@ -625,39 +629,74 @@ export default function Posts({
   const [allPublished, setAllPublished] = useState(false);
   const [neverSay, setNeverSay] = useState<string[]>([]);
   const [storyBankNumbers, setStoryBankNumbers] = useState<string[]>([]);
-  const tabCounts = useMemo(() => postTabCounts(items), [items]);
-  const listItems = useMemo(() => nonIdeaItems(items), [items]);
-  // shortcut: filters the posts already loaded (the newest 100), move to the API when lists grow past that.
-  const shownItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return listItems.filter(
-      (p) => (!statusFilter || p.status === statusFilter) && (!q || p.body.toLowerCase().includes(q)),
-    );
-  }, [listItems, search, statusFilter]);
-  // Posts still being worked on are all shown; published ones are history: the newest few, the rest on request.
-  const workingItems = shownItems.filter((p) => p.status !== 'published');
-  const publishedItems = shownItems.filter((p) => p.status === 'published');
-
   const wsId = membership?.workspace_id ?? '';
   const active = useMemo(() => accounts.filter((a) => a.status === 'active'), [accounts]);
+  const showListError = (e: unknown) => setMsg({ error: errorText(e) });
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(searchTerm(search)), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const postPages = usePostPages(
+    wsId,
+    { exclude_ideas: true, status: statusFilter || undefined, q: query || undefined },
+    showListError,
+  );
+  const ideaPages = usePostPages(wsId, { status: 'idea' }, showListError);
+  const items = postPages.items;
+  // "No posts yet" only after the server answered; before that the list is unknown, not empty.
+  const listState = postPages.state;
+  const tabCounts = tabCountsOf(counts ?? {});
+  const filtering = !!query || !!statusFilter;
+  const totals = groupTotals((query ? matchCounts : counts) ?? {}, statusFilter);
+  // Posts still being worked on are all shown; published ones are history: the newest few, the rest on request.
+  const workingItems = items.filter((p) => p.status !== 'published');
+  const publishedItems = items.filter((p) => p.status === 'published');
+
+  const countsRun = useRef(0);
+  const latestQuery = useRef(query);
+  latestQuery.current = query;
+  const loadCounts = useCallback(() => {
+    if (!wsId) return;
+    const query = latestQuery.current;
+    const run = ++countsRun.current;
+    Promise.all([countPosts(wsId), query ? countPosts(wsId, { q: query, exclude_ideas: true }) : null])
+      .then(([all, matching]) => {
+        if (run !== countsRun.current) return;
+        setCounts(all.counts);
+        setMatchCounts(matching ? matching.counts : null);
+      })
+      .catch((e) => setMsg({ error: errorText(e) }));
+  }, [wsId]);
+
+  useEffect(loadCounts, [loadCounts, query]);
+
+  const selectedId = useRef<string | null>(null);
+  selectedId.current = selected?.id ?? null;
+  const reloadPosts = postPages.reload;
+  const reloadIdeas = ideaPages.reload;
   const load = useCallback(() => {
     if (!wsId) return;
-    listPosts(wsId)
-      .then((list) => {
-        setItems(list);
-        setListState('ready');
-        setSelected((cur) => (cur ? (list.find((p) => p.id === cur.id) ?? null) : cur));
-      })
-      .catch((e) => {
-        setMsg({ error: errorText(e) });
-        setListState((cur) => (cur === 'ready' ? cur : 'error'));
-      });
-  }, [wsId]);
+    loadCounts();
+    void Promise.all([reloadPosts(), reloadIdeas()]).then(async ([list, ideas]) => {
+      const id = selectedId.current;
+      if (!id || !list || !ideas) return;
+      // The open post may be filtered out or on a later page: ask for it on its own then.
+      let fresh: Post | null = list.find((p) => p.id === id) ?? ideas.find((p) => p.id === id) ?? null;
+      if (!fresh) {
+        try {
+          fresh = await getPost(wsId, id);
+        } catch (e) {
+          if (!(e instanceof ApiError && e.status === 404)) return;
+        }
+      }
+      setSelected((cur) => (cur && cur.id === id ? fresh : cur));
+    });
+  }, [wsId, loadCounts, reloadPosts, reloadIdeas]);
 
   useEffect(() => {
     if (!wsId) return;
-    load();
     listAccounts(wsId).then(setAccounts).catch(() => setAccounts([]));
     listCampaigns(wsId).then(setCampaigns).catch(() => setCampaigns([]));
     listAudiences(wsId)
@@ -692,14 +731,15 @@ export default function Posts({
         setNeverSay([]);
         setStoryBankNumbers([]);
       });
-  }, [wsId, load]);
+  }, [wsId]);
 
   // Refresh while something is on its way to LinkedIn.
+  const inFlight = !!(counts?.scheduled || counts?.publishing);
   useEffect(() => {
-    if (!items.some((p) => p.status === 'scheduled' || p.status === 'publishing')) return;
+    if (!inFlight) return;
     const timer = window.setInterval(load, 10_000);
     return () => window.clearInterval(timer);
-  }, [items, load]);
+  }, [inFlight, load]);
 
   useEffect(() => {
     if (!selected && !draft.account_id && active[0]) setDraft((d) => ({ ...d, account_id: active[0].id }));
@@ -1065,7 +1105,7 @@ export default function Posts({
             onKeyDown={onTabKey}
           >
             {t.posts.list}
-            {listState === 'ready' && <span className="tab-count"> ({tabCounts.posts})</span>}
+            {counts && <span className="tab-count"> ({tabCounts.posts})</span>}
           </button>
           <button
             type="button"
@@ -1080,7 +1120,7 @@ export default function Posts({
             onKeyDown={onTabKey}
           >
             {t.posts.ideasTab}
-            {listState === 'ready' && <span className="tab-count"> ({tabCounts.ideas})</span>}
+            {counts && <span className="tab-count"> ({tabCounts.ideas})</span>}
           </button>
         </div>
         {canWrite && (
@@ -1111,7 +1151,9 @@ export default function Posts({
       {view === 'ideas' && (
         <IdeasTab
           workspaceId={wsId}
-          items={items}
+          items={ideaPages.items}
+          paging={ideaPages}
+          total={tabCounts.ideas}
           accounts={accounts}
           timeZone={timeZone}
           canWrite={canWrite}
@@ -1148,12 +1190,13 @@ export default function Posts({
             {t.loading}
           </p>
         )}
-        {items.length > 0 && (
+        {(tabCounts.posts + tabCounts.ideas > 0 || items.length > 0 || filtering || search !== '') && (
           <div className="list-filters">
             <input
               className="templates-search"
               type="search"
               value={search}
+              maxLength={POST_SEARCH_MAX}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t.posts.search}
               aria-label={t.posts.search}
@@ -1174,8 +1217,8 @@ export default function Posts({
             </select>
           </div>
         )}
-        {listState === 'ready' && listItems.length === 0 && <p className="muted">{t.posts.none}</p>}
-        {listItems.length > 0 && shownItems.length === 0 && (
+        {listState === 'ready' && items.length === 0 && !filtering && <p className="muted">{t.posts.none}</p>}
+        {listState === 'ready' && items.length === 0 && filtering && (
           <p className="muted" role="status">
             {t.posts.noMatch}
           </p>
@@ -1183,7 +1226,7 @@ export default function Posts({
         {workingItems.length > 0 && (
           <>
             <h3 className="list-group-title">
-              {t.posts.inProgress} <span className="muted">({workingItems.length})</span>
+              {t.posts.inProgress} <span className="muted">({Math.max(totals.working, workingItems.length)})</span>
             </h3>
             <ul className="post-items">{workingItems.map(postItem)}</ul>
           </>
@@ -1191,7 +1234,7 @@ export default function Posts({
         {publishedItems.length > 0 && (
           <>
             <h3 className="list-group-title">
-              {t.posts.publishedGroup} <span className="muted">({publishedItems.length})</span>
+              {t.posts.publishedGroup} <span className="muted">({Math.max(totals.published, publishedItems.length)})</span>
             </h3>
             <ul className="post-items" id="published-posts">
               {(allPublished ? publishedItems : publishedItems.slice(0, SHOW_FIRST)).map(postItem)}
@@ -1204,6 +1247,16 @@ export default function Posts({
             />
           </>
         )}
+        <LoadMore
+          hasMore={postPages.hasMore}
+          busy={postPages.loadingMore}
+          onClick={() => {
+            setAllPublished(true);
+            void postPages.loadMore();
+          }}
+          loaded={items.length}
+          total={totals.working + totals.published}
+        />
       </section>
 
       <section
@@ -1287,7 +1340,6 @@ export default function Posts({
                       try {
                         const out = await repurposePost(wsId, selected.id, mode);
                         const created = out.post;
-                        setItems((list) => [created, ...list.filter((p) => p.id !== created.id)]);
                         setSelected(created);
                         setDraft(draftFromPost(created));
                         revealEditor();

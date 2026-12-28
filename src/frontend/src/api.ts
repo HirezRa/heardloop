@@ -46,7 +46,12 @@ function detailOf(data: { detail?: unknown }, fallback: string): { detail: strin
 let csrfToken = '';
 
 /** Every request: same-origin cookie, client header, CSRF token on unsafe methods. */
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  onHeaders?: (headers: Headers) => void,
+): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', 'X-Requested-With': 'heardloop' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken;
@@ -69,6 +74,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     const retryAfter = Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
     throw new ApiError(res.status, detail, info, retryAfter);
   }
+  onHeaders?.(res.headers);
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
@@ -674,16 +680,43 @@ export interface Post {
 const posts = (id: string) => `${ws(id)}/posts`;
 const post = (id: string, postId: string) => `${posts(id)}/${encodeURIComponent(postId)}`;
 
-export const listPosts = (
-  id: string,
-  filter: { status?: PostStatus; campaign_id?: string; order?: 'newest' | 'oldest' } = {},
-) => {
-  const q = new URLSearchParams({ limit: '100' });
+export interface PostFilter {
+  status?: PostStatus;
+  campaign_id?: string;
+  order?: 'newest' | 'oldest';
+  q?: string;
+  exclude_ideas?: boolean;
+}
+
+export const POST_SEARCH_MAX = 200;
+
+function postQuery(filter: PostFilter): URLSearchParams {
+  const q = new URLSearchParams();
   if (filter.order) q.set('order', filter.order);
   if (filter.status) q.set('status', filter.status);
   if (filter.campaign_id) q.set('campaign_id', filter.campaign_id);
-  return request<Post[]>('GET', `${posts(id)}?${q.toString()}`);
+  if (filter.q) q.set('q', filter.q);
+  if (filter.exclude_ideas) q.set('exclude_ideas', 'true');
+  return q;
+}
+
+/** One page of up to 100 posts; `next` is the cursor of the following page, or null on the last one. */
+export const listPosts = async (id: string, filter: PostFilter = {}, cursor?: string | null) => {
+  const q = postQuery(filter);
+  q.set('limit', '100');
+  if (cursor) q.set('cursor', cursor);
+  const page: { items: Post[]; next: string | null } = { items: [], next: null };
+  page.items = await request<Post[]>('GET', `${posts(id)}?${q.toString()}`, undefined, (h) => {
+    page.next = h.get('X-Next-Cursor');
+  });
+  return page;
 };
+
+export type PostCounts = Record<PostStatus, number>;
+
+/** Posts per status for the same filters as `listPosts`, except status. */
+export const countPosts = (id: string, filter: Omit<PostFilter, 'status' | 'order'> = {}) =>
+  request<{ counts: PostCounts; total: number }>('GET', `${posts(id)}/counts?${postQuery(filter).toString()}`);
 export const getPost = (id: string, postId: string) => request<Post>('GET', post(id, postId));
 export const createPost = (
   id: string,

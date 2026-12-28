@@ -17,6 +17,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from heardloop import audit, media
+from heardloop.api.post_approval import version_approved
 from heardloop.config import get_settings
 from heardloop.domain.workflow import PostStatus
 from heardloop.models import (
@@ -28,6 +29,7 @@ from heardloop.models import (
     Post,
     PostVersion,
     PublishAttempt,
+    Workspace,
     WorkspaceRole,
 )
 from heardloop.notify import RECONNECT_CODES, error_code, members_with_roles, notify, post_author
@@ -47,7 +49,7 @@ log = logging.getLogger("heardloop.worker")
 
 LEASE = timedelta(minutes=5)
 VIDEO_LEASE = timedelta(minutes=30)  # upload of up to 200 MB in 4 MB parts plus LinkedIn processing
-BATCH_SIZE = 5  # an image post can take ~2 minutes; keep a batch well inside the lease
+MAX_POSTS_PER_CYCLE = 5  # keeps e-mails, webhooks and shutdown checks running between cycles
 RECONNECT_NOTIFY_WINDOW = timedelta(hours=24)
 
 Clock = Callable[[], datetime]
@@ -175,8 +177,8 @@ def _audit_publish(
     )
 
 
-async def claim_due_posts(session: AsyncSession, now: datetime) -> list[uuid.UUID]:
-    """Moves due posts to PUBLISHING (if needed) and leases them. Commits."""
+async def claim_due_post(session: AsyncSession, now: datetime) -> uuid.UUID | None:
+    """Moves the next due post to PUBLISHING (if needed) and leases it. Commits."""
     due = or_(
         and_(Post.status == PostStatus.SCHEDULED, Post.scheduled_at <= now),
         and_(
@@ -189,20 +191,20 @@ async def claim_due_posts(session: AsyncSession, now: datetime) -> list[uuid.UUI
         select(Post.id)
         .where(due, lease_free)
         .order_by(Post.scheduled_at)
-        .limit(BATCH_SIZE)
+        .limit(1)
         .with_for_update(skip_locked=True)
     )
-    ids = list((await session.execute(stmt)).scalars())
-    if ids:
+    post_id = (await session.execute(stmt)).scalar_one_or_none()
+    if post_id is not None:
         # Documented exception to Post.transition_to: the row lock is the concurrency guard here.
         await session.execute(
             update(Post)
-            .where(Post.id.in_(ids))
+            .where(Post.id == post_id)
             .values(status=PostStatus.PUBLISHING, locked_until=now + LEASE, updated_at=now)
             .execution_options(synchronize_session=False)
         )
     await session.commit()
-    return ids
+    return post_id
 
 
 async def _build_request(
@@ -212,6 +214,10 @@ async def _build_request(
     version = await session.get(PostVersion, post.current_version_id) if post.current_version_id else None
     if version is None or not version.body.strip():
         return "no_content"
+    # Approval may have been turned on after the post was scheduled.
+    workspace = await session.get(Workspace, post.workspace_id)
+    if workspace is not None and workspace.require_approval and not await version_approved(session, post):
+        return "approval_required"
     account = await session.get(LinkedInAccount, post.account_id)
     if (
         account is None
@@ -336,7 +342,7 @@ async def publish_one(
         attempt = PublishAttempt(post_id=post_id, attempt_no=attempt_no, started_at=clock())
         session.add(attempt)
         post.attempt_count += 1
-        # Renew per post: earlier posts in the batch may have taken a while. Videos get a long lease.
+        # Renew the lease as the attempt starts. Videos get a long lease.
         post.locked_until = clock() + (VIDEO_LEASE if request.video is not None else LEASE)
         await session.commit()  # record the attempt BEFORE calling LinkedIn
 
@@ -452,8 +458,16 @@ async def publish_one(
 async def run_once(
     factory: async_sessionmaker[AsyncSession], publisher: Publisher, clock: Clock, protector: TokenProtector
 ) -> int:
-    async with factory() as session:
-        ids = await claim_due_posts(session, clock())
-    for post_id in ids:
+    """Claims and publishes due posts one at a time, up to MAX_POSTS_PER_CYCLE. Returns how many were handled.
+
+    Only the post being published holds a lease, so a waiting post cannot outlive its lease.
+    """
+    handled = 0
+    while handled < MAX_POSTS_PER_CYCLE:
+        async with factory() as session:
+            post_id = await claim_due_post(session, clock())
+        if post_id is None:
+            break
         await publish_one(factory, publisher, post_id, clock, protector)
-    return len(ids)
+        handled += 1
+    return handled

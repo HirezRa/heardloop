@@ -449,6 +449,8 @@ h1, .page-title { font-size: var(--fs-2xl); line-height: var(--lh-heading); font
 .posts-list-tab .list-filters { flex-direction: row; flex-wrap: wrap; }
 .posts-list-tab .list-filters > input { flex: 1 1 16rem; width: auto; }
 .show-more { display: inline-block; margin-top: 10px; }
+.load-more { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block-start: 12px; }
+.load-more button { min-block-size: 44px; }
 /* Campaigns: compact list rows (name, then one meta line) and one-line post rows in the campaign. */
 .camp-items .post-item { padding: 8px 12px; gap: 2px; }
 .camp-items .camp-title > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
