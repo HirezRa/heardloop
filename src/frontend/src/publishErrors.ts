@@ -5,6 +5,7 @@ import { t } from './i18n';
 /** Every code in the backend KNOWN_CODES set must appear as a key here (asserted by a Python test). */
 export const PUBLISH_ERROR_CODES: Record<string, true> = {
   no_content: true,
+  approval_required: true,
   account_not_connected: true,
   token_expired: true,
   token_unreadable: true,

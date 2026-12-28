@@ -46,6 +46,7 @@ KINDS = (
 KNOWN_CODES: frozenset[str] = frozenset(
     {
         "no_content",
+        "approval_required",
         "account_not_connected",
         "token_expired",
         "token_unreadable",
@@ -190,7 +191,7 @@ def error_code(last_error: str | None) -> str:
     """Short publish failure code from `last_error` (`code: details` -> `code`).
 
     Known codes (see `KNOWN_CODES`, mirrored in `src/frontend/src/publishErrors.ts`):
-    no_content, account_not_connected, token_expired, token_unreadable, media_missing,
+    no_content, approval_required, account_not_connected, token_expired, token_unreadable, media_missing,
     video_with_link, unknown_outcome, timeout_unknown_outcome, network_error, network,
     token_invalid, not_permitted, api_version_retired, no_post_id, linkedin_not_configured,
     linkedin_4xx, linkedin_5xx, video_upload_timeout, image_upload_timeout, video_processing,

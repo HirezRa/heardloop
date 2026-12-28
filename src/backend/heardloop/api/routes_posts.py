@@ -915,6 +915,13 @@ async def _schedule(post: Post, when: datetime, access: WorkspaceAccess, db: Db)
             .where(PublishAttempt.post_id == post.id, PublishAttempt.finished_at.is_(None))
             .values(finished_at=now, error_code="abandoned_by_user")
         )
+    # The status alone is not proof: the current version needs an approval decision.
+    if (
+        post.status == PostStatus.APPROVED
+        and await _require_approval(db, access.workspace_id)
+        and not await version_approved(db, post)
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, "approval_required")
     _move(
         post, PostStatus.SCHEDULED, require_approval=await _require_approval(db, access.workspace_id), now=now
     )
@@ -972,9 +979,18 @@ async def publish_now(post_id: uuid.UUID, access: WriteAccess, request: Request,
 async def unschedule(post_id: uuid.UUID, access: WriteAccess, request: Request, db: Db) -> PostOut:
     post = await _locked_post(db, access, post_id)
     needs_approval = await _require_approval(db, access.workspace_id)
+    to = PostStatus.APPROVED if needs_approval else PostStatus.DRAFT
+    # Approval may have been turned on after scheduling: without a decision the post goes back to draft.
+    # Other statuses keep their old target, so transitions that were refused stay refused.
+    if (
+        needs_approval
+        and post.status in (PostStatus.SCHEDULED, PostStatus.PENDING_APPROVAL)
+        and not await version_approved(db, post)
+    ):
+        to = PostStatus.DRAFT
     _move(
         post,
-        PostStatus.APPROVED if needs_approval else PostStatus.DRAFT,
+        to,
         require_approval=needs_approval,
         now=utcnow(),
     )

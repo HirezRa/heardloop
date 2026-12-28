@@ -7,10 +7,15 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from heardloop.models import AuditLogEntry
+from heardloop.models import Approval, AuditLogEntry, Notification, PublishAttempt
+from heardloop.publishing.base import PublishResult
+from heardloop.security.crypto import TokenProtector
+from heardloop.worker import dispatcher
 from tests.test_auth_integration import World, _query, client, login, world  # noqa: F401
+from tests.test_dispatcher_integration import FakePublisher
 from tests.test_posts_integration import _add_account, _base, _create, _h, _set_require_approval
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -204,6 +209,104 @@ def test_reschedule_needs_approval_when_turned_on_later(client: TestClient, worl
     res = client.post(f"{url}/schedule", json={"scheduled_at": later}, headers=_h(client))
     assert res.status_code == 409 and res.json()["detail"] == "approval_required"
     assert client.post(f"{url}/publish-now", headers=_h(client)).status_code == 409
+
+
+def _approve(c: TestClient, url: str) -> None:
+    assert c.post(f"{url}/submit", headers=_h(c)).json()["status"] == "pending_approval"
+    c.cookies.clear()
+    login(c, "approver@example.com")
+    assert c.post(f"{url}/approve", headers=_h(c)).json()["status"] == "approved"
+    c.cookies.clear()
+    login(c, "editor@example.com")
+
+
+def test_unschedule_without_approval_goes_to_draft(client: TestClient, world: World) -> None:  # noqa: F811
+    asyncio.run(_set_require_approval(world, False))
+    acc = asyncio.run(_add_account(world))
+    login(client, "editor@example.com")
+    post = _create(client, world, acc)
+    url = f"{_base(world)}/{post['id']}"
+    when = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+    assert client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client)).status_code == 200
+
+    asyncio.run(_set_require_approval(world, True))
+    res = client.post(f"{url}/unschedule", headers=_h(client))
+    assert res.status_code == 200 and res.json()["status"] == "draft"
+    assert client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client)).status_code == 409
+    assert client.post(f"{url}/publish-now", headers=_h(client)).status_code == 409
+
+    _approve(client, url)
+    assert client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client)).status_code == 200
+
+
+def test_unschedule_keeps_a_real_approval(client: TestClient, world: World) -> None:  # noqa: F811
+    acc = asyncio.run(_add_account(world))
+    login(client, "editor@example.com")
+    post = _create(client, world, acc)
+    url = f"{_base(world)}/{post['id']}"
+    when = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+    _approve(client, url)
+    assert client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client)).status_code == 200
+    res = client.post(f"{url}/unschedule", headers=_h(client))
+    assert res.status_code == 200 and res.json()["status"] == "approved"
+    again = client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client))
+    assert again.status_code == 200 and again.json()["status"] == "scheduled"
+
+
+async def _drop_approvals() -> None:
+    assert URL
+    engine = create_async_engine(URL)
+    async with engine.begin() as conn:
+        await conn.execute(delete(Approval))
+    await engine.dispose()
+
+
+def test_approved_status_without_a_decision_cannot_be_scheduled(
+    client: TestClient,  # noqa: F811
+    world: World,  # noqa: F811
+) -> None:
+    acc = asyncio.run(_add_account(world))
+    login(client, "editor@example.com")
+    post = _create(client, world, acc)
+    url = f"{_base(world)}/{post['id']}"
+    when = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+    _approve(client, url)
+    asyncio.run(_drop_approvals())
+    res = client.post(f"{url}/schedule", json={"scheduled_at": when}, headers=_h(client))
+    assert res.status_code == 409 and res.json()["detail"] == "approval_required"
+    res = client.post(f"{url}/publish-now", headers=_h(client))
+    assert res.status_code == 409 and res.json()["detail"] == "approval_required"
+
+
+async def _run_worker(world: World, publisher: FakePublisher, at: datetime) -> int:  # noqa: F811
+    assert URL
+    engine = create_async_engine(URL)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    handled = await dispatcher.run_once(factory, publisher, lambda: at, TokenProtector(world.token_key))
+    await engine.dispose()
+    return handled
+
+
+def test_worker_refuses_a_version_nobody_approved(client: TestClient, world: World) -> None:  # noqa: F811
+    asyncio.run(_set_require_approval(world, False))
+    acc = asyncio.run(_add_account(world))
+    login(client, "editor@example.com")
+    post = _create(client, world, acc)
+    url = f"{_base(world)}/{post['id']}"
+    due = datetime.now(UTC) + timedelta(hours=1)
+    res = client.post(f"{url}/schedule", json={"scheduled_at": due.isoformat()}, headers=_h(client))
+    assert res.status_code == 200
+
+    asyncio.run(_set_require_approval(world, True))
+    publisher = FakePublisher(PublishResult.published("urn:li:share:1"))
+    assert asyncio.run(_run_worker(world, publisher, due + timedelta(minutes=1))) == 1
+    assert publisher.calls == 0
+    failed = client.get(url).json()
+    assert failed["status"] == "failed"
+    assert failed["last_error"] == "approval_required: fix it and schedule the post again"
+    assert asyncio.run(_query(select(PublishAttempt.id))) == []
+    kinds = [row[0] for row in asyncio.run(_query(select(Notification.kind)))]
+    assert "post.failed" in kinds
 
 
 def test_archived_campaign_cannot_take_posts(client: TestClient, world: World) -> None:  # noqa: F811

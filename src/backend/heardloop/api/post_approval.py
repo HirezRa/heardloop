@@ -7,7 +7,10 @@ from heardloop.models import Approval, ApprovalDecision, Post
 
 
 async def version_approved(db: AsyncSession, post: Post) -> bool:
-    """True when the post's current version has an APPROVED decision (used by schedule and retry-failed)."""
+    """True when the post's current version has an APPROVED decision.
+
+    Used by schedule, unschedule, retry-failed and the publishing worker.
+    """
     found = (
         await db.execute(
             select(Approval.id)

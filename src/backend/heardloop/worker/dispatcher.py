@@ -17,6 +17,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from heardloop import audit, media
+from heardloop.api.post_approval import version_approved
 from heardloop.config import get_settings
 from heardloop.domain.workflow import PostStatus
 from heardloop.models import (
@@ -28,6 +29,7 @@ from heardloop.models import (
     Post,
     PostVersion,
     PublishAttempt,
+    Workspace,
     WorkspaceRole,
 )
 from heardloop.notify import RECONNECT_CODES, error_code, members_with_roles, notify, post_author
@@ -212,6 +214,10 @@ async def _build_request(
     version = await session.get(PostVersion, post.current_version_id) if post.current_version_id else None
     if version is None or not version.body.strip():
         return "no_content"
+    # Approval may have been turned on after the post was scheduled.
+    workspace = await session.get(Workspace, post.workspace_id)
+    if workspace is not None and workspace.require_approval and not await version_approved(session, post):
+        return "approval_required"
     account = await session.get(LinkedInAccount, post.account_id)
     if (
         account is None
