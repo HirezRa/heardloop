@@ -43,7 +43,7 @@ jobs:
       - name: Extract changelog section
         run: python3 scripts/changelog_section.py "${GITHUB_REF_NAME#v}" > /tmp/release-body.md
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           name: Heardloop ${{ github.ref_name }}
           body_path: /tmp/release-body.md
