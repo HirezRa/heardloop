@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ApiError, listPosts, postAction, rejectPost, type Me, type Post } from './api';
+import { useState } from 'react';
+import { ApiError, postAction, rejectPost, type Me, type Post } from './api';
+import LoadMore from './LoadMore';
+import { usePostPages } from './usePostPages';
 import { t } from './i18n';
 import { askText } from './dialogs';
 import { formatDateTime } from './dates';
@@ -20,26 +22,13 @@ export default function Approvals({ me, onOpenPost }: { me: Me; onOpenPost: (pos
   const membership = currentMembership(me);
   const wsId = membership?.workspace_id ?? '';
   const canApprove = membership?.role === 'owner' || membership?.role === 'approver';
-  const [items, setItems] = useState<Post[]>([]);
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
   const [busy, setBusy] = useState<string | null>(null);
   // "Nothing is waiting" only after the server answered; before that the list is unknown, not empty.
-  const [listState, setListState] = useState<'loading' | 'ready' | 'error'>('loading');
-
-  const load = useCallback(() => {
-    if (!wsId) return;
-    listPosts(wsId, { status: 'pending_approval', order: 'oldest' })
-      .then((list) => {
-        setItems(list);
-        setListState('ready');
-      })
-      .catch((e) => {
-        setMsg({ error: errorText(e) });
-        setListState((cur) => (cur === 'ready' ? cur : 'error'));
-      });
-  }, [wsId]);
-
-  useEffect(load, [load]);
+  const pages = usePostPages(wsId, { status: 'pending_approval', order: 'oldest' }, (e) =>
+    setMsg({ error: errorText(e) }),
+  );
+  const { items, state: listState } = pages;
 
   if (!membership) return <p className="muted">{t.settings.noWorkspace}</p>;
 
@@ -51,7 +40,7 @@ export default function Approvals({ me, onOpenPost }: { me: Me; onOpenPost: (pos
     try {
       await action();
       setMsg({ ok });
-      load();
+      void pages.reload();
     } catch (err) {
       setMsg({ error: errorText(err) });
     } finally {
@@ -109,6 +98,7 @@ export default function Approvals({ me, onOpenPost }: { me: Me; onOpenPost: (pos
           </li>
         ))}
       </ul>
+      <LoadMore hasMore={pages.hasMore} busy={pages.loadingMore} onClick={() => void pages.loadMore()} />
       {msg.error && <p className="error" role="alert">{msg.error}</p>}
       {msg.ok && <p className="ok" role="status">{msg.ok}</p>}
     </section>

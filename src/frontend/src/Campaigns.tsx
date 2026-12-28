@@ -5,14 +5,12 @@ import {
   deleteCampaign,
   listAudiences,
   listCampaigns,
-  listPosts,
   updateCampaign,
   type Audience,
   type Campaign,
   type CampaignInput,
   type CampaignStatus,
   type Me,
-  type Post,
   type PostStatus,
 } from './api';
 import { t } from './i18n';
@@ -20,7 +18,9 @@ import { askConfirm } from './dialogs';
 import { DateInput } from './DateInputs';
 import { formatDate, formatDay } from './dates';
 import { replaceUrl, sectionUrl } from './nav';
+import LoadMore from './LoadMore';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
+import { usePostPages } from './usePostPages';
 import { truncateCodePoints } from './textCut';
 import { currentMembership } from './workspace';
 
@@ -80,7 +80,8 @@ export default function Campaigns({
   const [wanted, setWanted] = useState(() => new URLSearchParams(window.location.search).get('campaign'));
   const [form, setForm] = useState<CampaignInput>(empty);
   const [tagsText, setTagsText] = useState('');
-  const [posts, setPosts] = useState<Post[]>([]);
+  const postPages = usePostPages(wsId, selected ? { campaign_id: selected.id } : null);
+  const posts = postPages.items;
   const [audiences, setAudiences] = useState<Audience[]>([]);
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -108,13 +109,9 @@ export default function Campaigns({
 
   useEffect(() => {
     replaceUrl(sectionUrl('campaigns', selected ? { campaign: selected.id } : {}));
-    if (!selected) {
-      setPosts([]);
-      return;
-    }
+    if (!selected) return;
     setForm(fromCampaign(selected));
     setTagsText(selected.tags.join(', '));
-    listPosts(wsId, { campaign_id: selected.id }).then(setPosts).catch(() => setPosts([]));
   }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Open campaigns (planned, active) are all listed; finished ones (completed, archived) are history.
@@ -512,6 +509,14 @@ export default function Campaigns({
               ))}
             </ul>
             <ShowMore total={posts.length} expanded={allPosts} onToggle={() => setAllPosts((v) => !v)} controls="camp-post-list" />
+            <LoadMore
+              hasMore={postPages.hasMore}
+              busy={postPages.loadingMore}
+              onClick={() => {
+                setAllPosts(true);
+                void postPages.loadMore();
+              }}
+            />
             <p className="muted small">{t.campaigns.assignHint}</p>
           </div>
         )}

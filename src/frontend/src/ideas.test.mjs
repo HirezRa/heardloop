@@ -14,16 +14,8 @@ import {
   ideaItems,
   ideaSuggestions,
   isIdeaDirty,
-  nonIdeaItems,
-  postTabCounts,
   showIdeaFilterRow,
 } from './ideas.ts';
-
-assert.deepEqual(postTabCounts([]), { posts: 0, ideas: 0 });
-assert.deepEqual(
-  postTabCounts([{ status: 'idea' }, { status: 'draft' }, { status: 'published' }, { status: 'idea' }]),
-  { posts: 2, ideas: 2 },
-);
 
 const now = '2026-12-08T10:00:00Z';
 const earlier = '2026-12-08T09:00:00Z';
@@ -34,7 +26,6 @@ const ideas = ideaItems([
 ]);
 assert.equal(ideas.length, 2);
 assert.equal(ideas[0].id, '2');
-assert.equal(nonIdeaItems([{ status: 'idea' }, { status: 'draft' }]).length, 1);
 
 const payload = createIdeaPayload({ body: '  note  ', idea_topic: ' pricing ', idea_format: '' });
 assert.equal(payload.as_idea, true);

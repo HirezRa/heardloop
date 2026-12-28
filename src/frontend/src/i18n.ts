@@ -1584,6 +1584,8 @@ const en = {
     reload: 'Reload',
     showAll: (n: number) => `Show all (${n})`,
     showLess: 'Show fewer',
+    loadMore: 'Load more',
+    loadedOf: (loaded: number, total: number) => `Loaded ${loaded} of ${total}`,
   },
   // Publish failure reasons (codes from the worker). Keep in sync with publishErrors.ts / KNOWN_CODES.
   publishErrors: {
@@ -3245,6 +3247,8 @@ const he: Strings = {
     reload: 'רענון',
     showAll: (n: number) => `הצגת הכל (${n})`,
     showLess: 'הצגת פחות',
+    loadMore: 'טעינת עוד',
+    loadedOf: (loaded: number, total: number) => `נטענו ${loaded} מתוך ${total}`,
   },
   publishErrors: {
     no_content: { message: 'לפוסט אין טקסט לפרסום.', whatToDo: 'הוסף טקסט וקבע מועד פרסום מחדש.' },

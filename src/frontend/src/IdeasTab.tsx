@@ -25,6 +25,7 @@ import {
   showIdeaFilterRow,
 } from './ideas';
 import { displaySnippet } from './postText';
+import LoadMore from './LoadMore';
 import ShowMore, { SHOW_FIRST } from './ShowMore';
 
 function errorText(err: unknown): string {
@@ -81,6 +82,8 @@ function IdeaBody({ text }: { text: string }) {
 export default function IdeasTab({
   workspaceId,
   items,
+  paging,
+  total,
   accounts,
   timeZone,
   canWrite,
@@ -92,6 +95,8 @@ export default function IdeasTab({
 }: {
   workspaceId: string;
   items: Post[];
+  paging: { hasMore: boolean; loadingMore: boolean; loadMore: () => Promise<void> };
+  total: number;
   accounts: LinkedInAccount[];
   timeZone: string;
   canWrite: boolean;
@@ -144,6 +149,7 @@ export default function IdeasTab({
     }
   }, [ideas.length, canWrite]);
 
+  // shortcut: filters only the ideas already loaded (pages of 100), move search/topic/format to the API when idea lists grow past that.
   const shown = useMemo(
     () => filterIdeas(ideas, search, topicFilter, formatFilter),
     [ideas, search, topicFilter, formatFilter],
@@ -571,6 +577,16 @@ export default function IdeasTab({
         expanded={showAll}
         onToggle={() => setShowAll((v) => !v)}
         controls="ideas-list"
+      />
+      <LoadMore
+        hasMore={paging.hasMore}
+        busy={paging.loadingMore}
+        onClick={() => {
+          setShowAll(true);
+          void paging.loadMore();
+        }}
+        loaded={ideas.length}
+        total={total}
       />
     </section>
   );
