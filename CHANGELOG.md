@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- When review is required, the worker no longer publishes a scheduled post whose current version was not approved; such posts fail with `approval_required`. Approve them and schedule them again after upgrading.
+
+### Fixed
+
+- When review is required, a post can be scheduled or published only after its current version is approved.
+- The post list loads related data in a fixed number of queries instead of several per post.
+- Post search, status filters and tab counts run on the server, and post lists page with "Load more".
+- The worker claims one post at a time, so several workers cannot collide on a post waiting in a batch.
+
 ## [0.19.0] - 2026-12-25
 
 Voice and learning wave: voice profile and its export, ask before write, onboarding wizard, hook

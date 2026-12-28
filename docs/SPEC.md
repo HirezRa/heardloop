@@ -116,4 +116,4 @@ the code depends on. Keep it in English and up to date.
 - [ ] Send the idempotency key to LinkedIn where the API supports it.
 - [x] Webhook and link-preview requests pin the vetted IP (`safehttp`, #55).
 - [ ] E-mails are English only (repo rule: non-English text only in `i18n.ts` and `docs/he/`).
-- [ ] `list_posts` loads version, account, version count and last review per post (N+1); batch it when lists grow.
+- [x] `list_posts` loads version, account, version count and last review per post (N+1); batch it when lists grow.
