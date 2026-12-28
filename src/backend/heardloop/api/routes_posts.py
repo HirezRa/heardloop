@@ -4,6 +4,8 @@ import asyncio
 import re
 import uuid
 from collections import deque
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
@@ -110,31 +112,87 @@ def _linkedin_url(urn: str | None) -> str | None:
     return f"https://www.linkedin.com/feed/update/{urn}/" if urn else None
 
 
-async def _out(db: Db, post: Post) -> PostOut:
-    version = await db.get(PostVersion, post.current_version_id) if post.current_version_id else None
+@dataclass(frozen=True, slots=True)
+class _PostData:
+    """Everything `PostOut` needs besides the post rows, loaded once for a whole page."""
+
+    versions: dict[uuid.UUID, PostVersion]
+    mimes: dict[uuid.UUID, str]
+    accounts: dict[uuid.UUID, LinkedInAccount]
+    campaign_audiences: dict[uuid.UUID, uuid.UUID | None]
+    version_counts: dict[uuid.UUID, int]
+    reviews: dict[uuid.UUID, str | None]  # latest rejection comment per post
+
+
+async def _load_post_data(db: Db, posts: Sequence[Post]) -> _PostData:
+    post_ids = [p.id for p in posts]
+    version_ids = {p.current_version_id for p in posts if p.current_version_id}
+    account_ids = {p.account_id for p in posts if p.account_id}
+    campaign_ids = {p.campaign_id for p in posts if p.audience_id is None and p.campaign_id is not None}
+
+    versions: dict[uuid.UUID, PostVersion] = {}
+    if version_ids:
+        rows = await db.execute(select(PostVersion).where(PostVersion.id.in_(version_ids)))
+        versions = {v.id: v for v in rows.scalars()}
+    media_ids = {m for v in versions.values() for m in (v.media_ids or [])}
     mimes: dict[uuid.UUID, str] = {}
-    if version and version.media_ids:
-        rows = await db.execute(
-            select(MediaAsset.id, MediaAsset.mime_type).where(MediaAsset.id.in_(list(version.media_ids)))
+    if media_ids:
+        rows_m = await db.execute(
+            select(MediaAsset.id, MediaAsset.mime_type).where(MediaAsset.id.in_(media_ids))
         )
-        mimes = dict(rows.all())
-    account = await db.get(LinkedInAccount, post.account_id) if post.account_id else None
+        mimes = dict(rows_m.all())
+    accounts: dict[uuid.UUID, LinkedInAccount] = {}
+    if account_ids:
+        rows_a = await db.execute(select(LinkedInAccount).where(LinkedInAccount.id.in_(account_ids)))
+        accounts = {a.id: a for a in rows_a.scalars()}
+    campaign_audiences: dict[uuid.UUID, uuid.UUID | None] = {}
+    if campaign_ids:
+        rows_c = await db.execute(
+            select(Campaign.id, Campaign.audience_id).where(Campaign.id.in_(campaign_ids))
+        )
+        campaign_audiences = dict(rows_c.all())
+    rows_n = await db.execute(
+        select(PostVersion.post_id, func.count())
+        .where(PostVersion.post_id.in_(post_ids))
+        .group_by(PostVersion.post_id)
+    )
+    version_counts = dict(rows_n.all())
+    ranked = (
+        select(
+            Approval.post_id,
+            Approval.comment,
+            func.row_number()
+            .over(partition_by=Approval.post_id, order_by=Approval.decided_at.desc())
+            .label("rank"),
+        )
+        .where(Approval.post_id.in_(post_ids), Approval.decision == ApprovalDecision.REJECTED)
+        .subquery()
+    )
+    rows_r = await db.execute(select(ranked.c.post_id, ranked.c.comment).where(ranked.c.rank == 1))
+    reviews = dict(rows_r.all())
+    return _PostData(versions, mimes, accounts, campaign_audiences, version_counts, reviews)
+
+
+async def _out_many(db: Db, posts: Sequence[Post]) -> list[PostOut]:
+    if not posts:
+        return []
+    data = await _load_post_data(db, posts)
+    return [_build_out(p, data) for p in posts]
+
+
+async def _out(db: Db, post: Post) -> PostOut:
+    return (await _out_many(db, [post]))[0]
+
+
+def _build_out(post: Post, data: _PostData) -> PostOut:
+    version = data.versions.get(post.current_version_id) if post.current_version_id else None
+    mimes = data.mimes
+    account = data.accounts.get(post.account_id) if post.account_id else None
     effective_audience = post.audience_id
     if effective_audience is None and post.campaign_id is not None:
-        effective_audience = (
-            await db.execute(select(Campaign.audience_id).where(Campaign.id == post.campaign_id))
-        ).scalar_one_or_none()
-    count = (
-        await db.execute(select(func.count()).select_from(PostVersion).where(PostVersion.post_id == post.id))
-    ).scalar_one()
-    review = (
-        await db.execute(
-            select(Approval.comment)
-            .where(Approval.post_id == post.id, Approval.decision == ApprovalDecision.REJECTED)
-            .order_by(Approval.decided_at.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
+        effective_audience = data.campaign_audiences.get(post.campaign_id)
+    count = data.version_counts.get(post.id, 0)
+    review = data.reviews.get(post.id)
     return PostOut(
         id=post.id,
         status=post.status.value,
@@ -287,7 +345,7 @@ async def list_posts(
         stmt = stmt.where(Post.campaign_id == campaign_id)
     sort = Post.updated_at.asc() if order == "oldest" else Post.updated_at.desc()
     stmt = stmt.order_by(sort, Post.id).limit(limit)
-    return [await _out(db, p) for p in (await db.execute(stmt)).scalars()]
+    return await _out_many(db, (await db.execute(stmt)).scalars().all())
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
